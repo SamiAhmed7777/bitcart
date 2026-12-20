@@ -23,6 +23,17 @@ RUN test "$(grep -Fxc '#include <boost/thread.hpp>' src/validation.cpp)" = 1 && 
     sed -i '/^#include <boost\/signals2\/signal.hpp>$/a #include <boost/bind/bind.hpp>\nusing boost::placeholders::_1;\nusing boost::placeholders::_2;\nusing boost::placeholders::_3;' src/validationinterface.cpp && \
     grep -Fxq 'using boost::placeholders::_2;' src/validation.cpp && \
     grep -Fxq 'using boost::placeholders::_3;' src/validationinterface.cpp
+# Modern GCC rejects arrays of over-aligned typedefs whose sizes are not
+# multiples of the declared alignment. Apply alignment to the structs instead.
+# Only the isolated build is patched; verify the unchanged BLAKE2s digest
+# implementation against independent known answers before compiling the daemon.
+RUN test "$(grep -Fxc '  ALIGN( 64 ) typedef struct __blake2s_state' src/crypto/minotaurx/blake2.h)" = 1 && \
+    test "$(grep -Fxc '  ALIGN( 64 ) typedef struct __blake2b_state' src/crypto/minotaurx/blake2.h)" = 1 && \
+    sed -i 's/ALIGN( 64 ) typedef struct __blake2s_state/typedef struct ALIGN( 64 ) __blake2s_state/; s/ALIGN( 64 ) typedef struct __blake2b_state/typedef struct ALIGN( 64 ) __blake2b_state/' src/crypto/minotaurx/blake2.h
+COPY blake2s_check.py /tmp/blake2s_check.py
+RUN cc -shared -fPIC -O2 src/crypto/minotaurx/blake2s-ref.c -o /tmp/libblake2s-fixture.so && \
+    python3 /tmp/blake2s_check.py /tmp/libblake2s-fixture.so && \
+    rm /tmp/libblake2s-fixture.so /tmp/blake2s_check.py
 RUN ./autogen.sh && ./configure --without-gui --with-incompatible-bdb --disable-tests --disable-bench --without-miniupnpc && \
     make -j"$BUILD_JOBS" && install -m 0755 src/mazad src/maza-cli /usr/local/bin/
 RUN groupadd -g 10001 lab && useradd -u 10001 -g 10001 -M lab

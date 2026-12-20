@@ -2,6 +2,7 @@
 
 import sqlite3
 import unittest
+from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -11,19 +12,21 @@ from test_tri_maza_node import NativeFixture
 
 from daemons.tri_maza_evidence import EvidenceError
 from daemons.tri_maza_node import InvoiceReservations
-from daemons.tri_maza_policy import MAZA, TRI
+from daemons.tri_maza_policy import MAZA, TRI, CoinPolicy
 from daemons.tri_maza_protocol import PR_EXPIRED, PR_PAID, PR_UNCONFIRMED, PR_UNPAID, ReceiveProtocol
 
 
 class ProtocolTests(unittest.TestCase):
-    def setup_protocol(self, directory, policy, confirmations=1, clock=lambda: 1):
+    def setup_protocol(
+        self, directory: str, policy: CoinPolicy, confirmations: int = 1, clock: Callable[[], float] = lambda: 1
+    ) -> tuple[NativeFixture, Path, ReceiveProtocol]:
         node = NativeFixture(policy)
         path = Path(directory) / "requests.db"
         reservations = InvoiceReservations(path, policy, node)
         protocol = ReceiveProtocol(reservations, "native:merchant", confirmations, clock=clock)
         return node, path, protocol
 
-    def test_bitcart_checkout_fields_and_precision(self):
+    def test_bitcart_checkout_fields_and_precision(self) -> None:
         for policy in (TRI, MAZA):
             with TemporaryDirectory() as directory:
                 node, _, protocol = self.setup_protocol(directory, policy)
@@ -39,7 +42,7 @@ class ProtocolTests(unittest.TestCase):
                 self.assertEqual(request["tx_amounts"][h(12)], request["sent_amount"])
                 self.assertFalse(request["is_lightning"])
 
-    def test_partial_unconfirmed_reorg(self):
+    def test_partial_unconfirmed_reorg(self) -> None:
         for policy in (TRI, MAZA):
             with TemporaryDirectory() as directory:
                 node, _, protocol = self.setup_protocol(directory, policy, confirmations=2)
@@ -53,7 +56,7 @@ class ProtocolTests(unittest.TestCase):
                 node.blocks[2]["tx"] = [node.tx(14, "0.1")]
                 self.assertEqual(protocol.get_request(request["id"], wallet="native:merchant")["status"], PR_UNPAID)
 
-    def test_restart_and_idempotent_metadata(self):
+    def test_restart_and_idempotent_metadata(self) -> None:
         with TemporaryDirectory() as directory:
             node, path, protocol = self.setup_protocol(directory, MAZA)
             request = protocol.add_request("1", "order", 3600, wallet="native:merchant", request_id="req-order")
@@ -64,7 +67,7 @@ class ProtocolTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 reopened.add_request("1", "changed", 3600, wallet="native:merchant", request_id="req-order")
 
-    def test_expired_funds_require_manual_reconciliation(self):
+    def test_expired_funds_require_manual_reconciliation(self) -> None:
         with TemporaryDirectory() as directory:
             _, _, protocol = self.setup_protocol(directory, TRI)
             request = protocol.add_request("0.75", expiration=60, wallet="native:merchant")
@@ -73,7 +76,7 @@ class ProtocolTests(unittest.TestCase):
             self.assertEqual(request["status"], PR_EXPIRED)
             self.assertEqual(request["confirmed_amount"], "0.750000")
 
-    def test_invalid_wallet_amount_and_expiration(self):
+    def test_invalid_wallet_amount_and_expiration(self) -> None:
         with TemporaryDirectory() as directory:
             node, _, protocol = self.setup_protocol(directory, TRI)
             with self.assertRaises(PermissionError):
@@ -89,7 +92,7 @@ class ProtocolTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 protocol.get_request("invalid", wallet="native:merchant")
 
-    def test_node_failure_not_unpaid(self):
+    def test_node_failure_not_unpaid(self) -> None:
         with TemporaryDirectory() as directory:
             node, _, protocol = self.setup_protocol(directory, MAZA)
             request = protocol.add_request("1", wallet="native:merchant")
@@ -97,7 +100,7 @@ class ProtocolTests(unittest.TestCase):
             with self.assertRaises(EvidenceError):
                 protocol.get_request(request["request_id"], wallet="native:merchant")
 
-    def test_legacy_db_preserves_reserved_address(self):
+    def test_legacy_db_preserves_reserved_address(self) -> None:
         with TemporaryDirectory() as directory:
             path = Path(directory) / "legacy.db"
             node = NativeFixture(TRI)

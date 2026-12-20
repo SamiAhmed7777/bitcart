@@ -20,7 +20,7 @@ class CoinPolicy:
     uri_scheme: str
     max_invoice_atoms: int
 
-    def parse_amount(self, amount: str) -> int:
+    def parse_amount(self, amount: object) -> int:
         """Parse a positive decimal invoice without floating-point rounding."""
         if not isinstance(amount, str) or len(amount) > 24:
             raise ValueError("Expected a bounded decimal string")
@@ -42,7 +42,7 @@ class CoinPolicy:
         whole, fraction = divmod(atoms, 10**self.decimals)
         return f"{whole}.{fraction:0{self.decimals}d}"
 
-    def validate_address(self, address: str) -> bool:
+    def validate_address(self, address: object) -> bool:
         """Accept only mainnet Base58Check P2PKH receive addresses for now."""
         if not isinstance(address, str) or not 26 <= len(address) <= 35:
             return False

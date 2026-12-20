@@ -19,19 +19,19 @@ def address(version: int) -> str:
 
 
 class InvoicePolicyTests(unittest.TestCase):
-    def test_precision(self):
+    def test_precision(self) -> None:
         self.assertEqual(TRI.parse_amount("0.000001"), 1)
         self.assertEqual(MAZA.parse_amount("0.00000001"), 1)
         self.assertEqual(TRI.parse_amount("12.345678"), 12_345_678)
         self.assertEqual(MAZA.parse_amount("12.34567890"), 1_234_567_890)
 
-    def test_exact_roundtrip(self):
+    def test_exact_roundtrip(self) -> None:
         for policy in (TRI, MAZA):
             for atoms in (1, 10, 123_456_789, policy.max_invoice_atoms):
                 with self.subTest(policy=policy.ticker, atoms=atoms):
                     self.assertEqual(policy.parse_amount(policy.format_amount(atoms)), atoms)
 
-    def test_bad_amounts(self):
+    def test_bad_amounts(self) -> None:
         for policy in (TRI, MAZA):
             for amount in (
                 "0",
@@ -56,7 +56,7 @@ class InvoicePolicyTests(unittest.TestCase):
                 with self.subTest(policy=policy.ticker, amount=amount), self.assertRaises(ValueError):
                     policy.parse_amount(amount)
 
-    def test_limits(self):
+    def test_limits(self) -> None:
         for policy in (TRI, MAZA):
             with self.assertRaises(ValueError):
                 policy.format_amount(policy.max_invoice_atoms + 1)
@@ -67,7 +67,7 @@ class InvoicePolicyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             MAZA.parse_amount("92233720368.54775808")
 
-    def test_addresses(self):
+    def test_addresses(self) -> None:
         for policy, other in ((TRI, MAZA), (MAZA, TRI)):
             valid = address(policy.p2pkh)
             self.assertTrue(policy.validate_address(valid))
@@ -80,11 +80,11 @@ class InvoicePolicyTests(unittest.TestCase):
             self.assertFalse(policy.validate_address(None))
         self.assertTrue(TRI.validate_address("TWrw4PfBWQkanfBfEVrAhLkhjyJaMQLNE6"))
 
-    def test_p2sh_not_enabled(self):
+    def test_p2sh_not_enabled(self) -> None:
         self.assertFalse(TRI.validate_address(address(28)))
         self.assertFalse(MAZA.validate_address(address(9)))
 
-    def test_payment_uri(self):
+    def test_payment_uri(self) -> None:
         self.assertEqual(TRI.payment_uri(address(65), 1), f"Triangles:{address(65)}?amount=0.000001")
         self.assertEqual(MAZA.payment_uri(address(50), 1), f"maza:{address(50)}?amount=0.00000001")
         with self.assertRaises(ValueError):

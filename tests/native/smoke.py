@@ -12,19 +12,20 @@ import sys
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 
 from daemons.tri_maza_evidence import GENESIS
 from daemons.tri_maza_node import LoopbackRPC, NodeError
-from daemons.tri_maza_policy import MAZA, TRI
+from daemons.tri_maza_policy import MAZA, TRI, CoinPolicy
 
 
-def require_isolation():
+def require_isolation() -> None:
     interfaces = {p.name for p in Path("/sys/class/net").iterdir()}
     if interfaces != {"lo"}:
         raise RuntimeError("Native smoke requires Docker --network none")
 
 
-def stop(proc):
+def stop(proc: subprocess.Popen[bytes]) -> None:
     if proc.poll() is None:
         proc.terminate()
         try:
@@ -35,7 +36,7 @@ def stop(proc):
             raise RuntimeError("Native daemon did not shut down cleanly") from exc
 
 
-def run(policy):
+def run(policy: CoinPolicy) -> None:
     require_isolation()
     daemon, cli = ("trianglesd", "triangles-cli") if policy == TRI else ("mazad", "maza-cli")
     port = 19342
@@ -64,10 +65,10 @@ def run(policy):
         rpc = LoopbackRPC(port, "fixture", password)
         with (root / "daemon.log").open("wb") as log:
 
-            def start():
+            def start() -> subprocess.Popen[bytes]:
                 return subprocess.Popen([daemon, *common, *flags], stdout=log, stderr=subprocess.STDOUT)
 
-            def ready(proc):
+            def ready(proc: subprocess.Popen[bytes]) -> dict[str, Any]:
                 for _ in range(120):
                     if proc.poll() is not None:
                         raise RuntimeError("Native daemon exited before RPC readiness")
@@ -77,7 +78,7 @@ def run(policy):
                         time.sleep(1)
                 raise RuntimeError("Native RPC startup timed out")
 
-            def verify_genesis(proc):
+            def verify_genesis(proc: subprocess.Popen[bytes]) -> None:
                 info = ready(proc)
                 assert info["chain"] == "main" and info["blocks"] == 0, "Unexpected chain or height"
                 genesis = rpc("getblockhash", 0)

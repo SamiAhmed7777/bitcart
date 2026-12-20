@@ -11,14 +11,16 @@ import re
 import secrets
 import sqlite3
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from decimal import Decimal
 from http.client import HTTPConnection, HTTPException
 from pathlib import Path
+from typing import Any, NoReturn
 
-from daemons.tri_maza_evidence import EvidenceError, FullNodeEvidence
-from daemons.tri_maza_policy import MAZA, TRI
+from daemons.tri_maza_evidence import EvidenceError, FullNodeEvidence, InvoiceEvidence, RpcCallable
+from daemons.tri_maza_policy import MAZA, TRI, CoinPolicy
 
 
 class NodeError(RuntimeError):
@@ -30,7 +32,7 @@ _MAX_RESPONSE = 32 * 1024 * 1024
 _ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}", re.ASCII)
 
 
-def _unique_object(pairs):
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result = {}
     for key, value in pairs:
         if key in result:
@@ -39,14 +41,14 @@ def _unique_object(pairs):
     return result
 
 
-def _invalid_constant(_value):
+def _invalid_constant(_value: str) -> NoReturn:
     raise ValueError("Nonfinite JSON number")
 
 
 class LoopbackRPC:
     """Bounded JSON-RPC 1.0 transport; never follows redirects or retries."""
 
-    def __init__(self, port: int, username: str, password: str, timeout: float = 15):
+    def __init__(self, port: int, username: str, password: str, timeout: float = 15) -> None:
         if type(port) is not int or not 1 <= port <= 65535 or not 0 < timeout <= 60:
             raise ValueError("Invalid loopback RPC settings")
         if not isinstance(username, str) or not isinstance(password, str) or not username or not password or ":" in username:
@@ -55,7 +57,7 @@ class LoopbackRPC:
         self.timeout = timeout
         self._auth = "Basic " + base64.b64encode(f"{username}:{password}".encode()).decode("ascii")
 
-    def __call__(self, method, *params):
+    def __call__(self, method: str, *params: object) -> Any:
         if method not in _METHODS:
             raise ValueError("Unsupported receive-side RPC method")
         request_id = secrets.token_hex(16)
@@ -116,7 +118,7 @@ class InvoiceReservations:
     this module never attempts to recover or reuse that unknown address.
     """
 
-    def __init__(self, db_path: Path, policy, rpc):
+    def __init__(self, db_path: Path, policy: CoinPolicy, rpc: RpcCallable) -> None:
         if policy not in (TRI, MAZA):
             raise ValueError("Unsupported policy")
         self.policy = policy
@@ -145,7 +147,7 @@ class InvoiceReservations:
                     db.execute(f"ALTER TABLE reservations ADD COLUMN {column} {spec}")
 
     @contextmanager
-    def _connect(self):
+    def _connect(self) -> Iterator[sqlite3.Connection]:
         db = sqlite3.connect(self.path, timeout=30)
         try:
             with db:
@@ -154,11 +156,11 @@ class InvoiceReservations:
             db.close()
 
     @staticmethod
-    def _validate_id(invoice_id):
+    def _validate_id(invoice_id: object) -> None:
         if not isinstance(invoice_id, str) or not _ID.fullmatch(invoice_id):
             raise ValueError("Invalid invoice identifier")
 
-    def _get(self, db, invoice_id):
+    def _get(self, db: sqlite3.Connection, invoice_id: str) -> Reservation | None:
         row = db.execute(
             "SELECT invoice_id, coin, address, required_atoms, min_confirmations, start_height, "
             "memo, created_at, expiration_seconds FROM reservations WHERE coin=? AND invoice_id=?",
@@ -166,7 +168,9 @@ class InvoiceReservations:
         ).fetchone()
         return Reservation(*row) if row else None
 
-    def reserve(self, invoice_id, amount, min_confirmations, *, memo="", expiration_seconds=0):
+    def reserve(
+        self, invoice_id: str, amount: object, min_confirmations: int, *, memo: str = "", expiration_seconds: int = 0
+    ) -> Reservation:
         self._validate_id(invoice_id)
         required = self.policy.parse_amount(amount)
         if not isinstance(memo, str) or len(memo) > 512:
@@ -227,14 +231,14 @@ class InvoiceReservations:
                 raise EvidenceError("Native node returned a previously reserved address") from None
             return record
 
-    def _check_address(self, address):
+    def _check_address(self, address: object) -> None:
         if not self.policy.validate_address(address):
             raise EvidenceError("Native node returned a wrong-network or unsupported address")
         details = self.rpc("validateaddress", address)
         if not isinstance(details, dict) or details.get("isvalid") is not True or details.get("ismine") is not True:
             raise EvidenceError("Native wallet does not recognize this address as owned")
 
-    def get_record(self, invoice_id):
+    def get_record(self, invoice_id: str) -> Reservation:
         self._validate_id(invoice_id)
         with self._connect() as db:
             record = self._get(db, invoice_id)
@@ -242,7 +246,7 @@ class InvoiceReservations:
             raise KeyError(invoice_id)
         return record
 
-    def inspect(self, invoice_id):
+    def inspect(self, invoice_id: str) -> InvoiceEvidence:
         record = self.get_record(invoice_id)
         self._check_address(record.address)
         return self.evidence.scan(record.address, record.required_atoms, record.start_height, record.min_confirmations)

@@ -8,23 +8,24 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
+from typing import Any, cast
 
 from test_tri_maza_evidence import Node
 from test_tri_maza_policy import address
 
 from daemons.tri_maza_evidence import EvidenceError
 from daemons.tri_maza_node import InvoiceReservations, LoopbackRPC, NodeError
-from daemons.tri_maza_policy import MAZA, TRI
+from daemons.tri_maza_policy import MAZA, TRI, CoinPolicy
 
 
 class NativeFixture(Node):
-    def __init__(self, policy):
+    def __init__(self, policy: CoinPolicy) -> None:
         super().__init__(policy)
         self.calls = 0
         self.owned = True
         self.result = address(policy.p2pkh)
 
-    def __call__(self, method, *args):
+    def __call__(self, method: str, *args: Any) -> Any:
         if method == "getnewaddress":
             assert args == (("", "legacy") if self.policy == MAZA else ())
             self.calls += 1
@@ -35,7 +36,7 @@ class NativeFixture(Node):
 
 
 class ReservationTests(unittest.TestCase):
-    def test_restart_idempotency_and_conflict(self):
+    def test_restart_idempotency_and_conflict(self) -> None:
         for policy in (TRI, MAZA):
             with TemporaryDirectory() as tmp:
                 db = Path(tmp) / "invoice.db"
@@ -49,7 +50,7 @@ class ReservationTests(unittest.TestCase):
                 with self.assertRaises(EvidenceError):
                     InvoiceReservations(db, policy, node).reserve("order-2", "1", 1)
 
-    def test_wrong_net_and_no_ownership(self):
+    def test_wrong_net_and_no_ownership(self) -> None:
         with TemporaryDirectory() as tmp:
             n = NativeFixture(TRI)
             ledger = InvoiceReservations(Path(tmp) / "db", TRI, n)
@@ -68,7 +69,7 @@ class ReservationTests(unittest.TestCase):
             with self.assertRaises(EvidenceError):
                 ledger.reserve("order", "1", 1)
 
-    def test_scan_after_restart(self):
+    def test_scan_after_restart(self) -> None:
         with TemporaryDirectory() as tmp:
             n = NativeFixture(MAZA)
             db = Path(tmp) / "db"
@@ -82,15 +83,22 @@ class ReservationTests(unittest.TestCase):
                 reopened.inspect("order")
 
 
+class FixtureHTTPServer(ThreadingHTTPServer):
+    seen: list[dict[str, Any]]
+    auth: str | None
+    mode: str
+
+
 class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *_args):
+    def log_message(self, *_args: object) -> None:
         pass
 
-    def do_POST(self):
+    def do_POST(self) -> None:
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        self.server.seen.append(body)
-        self.server.auth = self.headers.get("Authorization")
-        mode = self.server.mode
+        server = cast(FixtureHTTPServer, self.server)
+        server.seen.append(body)
+        server.auth = self.headers.get("Authorization")
+        mode = server.mode
         if mode == "redirect":
             self.send_response(302)
             self.send_header("Location", "/other")
@@ -110,8 +118,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class TransportTests(unittest.TestCase):
-    def setUp(self):
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    def setUp(self) -> None:
+        self.server = FixtureHTTPServer(("127.0.0.1", 0), Handler)
         self.server.seen = []
         self.server.mode = "ok"
         self.worker = Thread(target=self.server.serve_forever, daemon=True)
@@ -121,7 +129,7 @@ class TransportTests(unittest.TestCase):
         self.addCleanup(self.server.shutdown)
         self.rpc = LoopbackRPC(self.server.server_port, "fixture", "fixture-password")
 
-    def test_auth_exact_decimal_and_method(self):
+    def test_auth_exact_decimal_and_method(self) -> None:
         self.assertEqual(self.rpc("getblockhash", 0), Decimal("0.00000001"))
         self.assertEqual(self.server.seen[0]["params"], [0])
         self.assertEqual(self.server.auth, "Basic " + base64.b64encode(b"fixture:fixture-password").decode())
@@ -129,7 +137,7 @@ class TransportTests(unittest.TestCase):
             self.rpc("sendrawtransaction", "unused")
         self.assertEqual(len(self.server.seen), 1)
 
-    def test_reject_invalid_response_without_retry(self):
+    def test_reject_invalid_response_without_retry(self) -> None:
         for mode in ("redirect", "wrong_id", "duplicate", "rpc_error"):
             self.server.mode = mode
             before = len(self.server.seen)
