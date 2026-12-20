@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 import secrets
 import sqlite3
+import time
 
 from daemons.tri_maza_evidence import EvidenceError, FullNodeEvidence
 from daemons.tri_maza_policy import MAZA, TRI
@@ -88,6 +89,9 @@ class Reservation:
     required_atoms: int
     min_confirmations: int
     start_height: int
+    memo: str
+    created_at: int
+    expiration_seconds: int
 
 
 class InvoiceReservations:
@@ -108,11 +112,23 @@ class InvoiceReservations:
         if self.path == ':memory:':
             raise ValueError('Reservations require a persistent database')
         with self._connect() as db:
+            db.execute('BEGIN IMMEDIATE')
             db.execute('''CREATE TABLE IF NOT EXISTS reservations (
                 invoice_id TEXT NOT NULL, coin TEXT NOT NULL, address TEXT NOT NULL,
                 required_atoms INTEGER NOT NULL, min_confirmations INTEGER NOT NULL,
-                start_height INTEGER NOT NULL, PRIMARY KEY (coin, invoice_id), UNIQUE (coin, address)
+                start_height INTEGER NOT NULL, memo TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL DEFAULT 0, expiration_seconds INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (coin, invoice_id), UNIQUE (coin, address)
             )''')
+            # Upgrade existing experimental reservation databases without losing addresses.
+            columns = {row[1] for row in db.execute('PRAGMA table_info(reservations)')}
+            for column, spec in (
+                ('memo', "TEXT NOT NULL DEFAULT ''"),
+                ('created_at', 'INTEGER NOT NULL DEFAULT 0'),
+                ('expiration_seconds', 'INTEGER NOT NULL DEFAULT 0'),
+            ):
+                if column not in columns:
+                    db.execute(f'ALTER TABLE reservations ADD COLUMN {column} {spec}')
 
     @contextmanager
     def _connect(self):
@@ -129,19 +145,23 @@ class InvoiceReservations:
             raise ValueError('Invalid invoice identifier')
 
     def _get(self, db, invoice_id):
-        row = db.execute('SELECT invoice_id, coin, address, required_atoms, min_confirmations, start_height FROM reservations WHERE coin=? AND invoice_id=?', (self.policy.ticker, invoice_id)).fetchone()
+        row = db.execute('SELECT invoice_id, coin, address, required_atoms, min_confirmations, start_height, memo, created_at, expiration_seconds FROM reservations WHERE coin=? AND invoice_id=?', (self.policy.ticker, invoice_id)).fetchone()
         return Reservation(*row) if row else None
 
-    def reserve(self, invoice_id, amount, min_confirmations):
+    def reserve(self, invoice_id, amount, min_confirmations, *, memo="", expiration_seconds=0):
         self._validate_id(invoice_id)
         required = self.policy.parse_amount(amount)
+        if not isinstance(memo, str) or len(memo) > 512:
+            raise ValueError('Invalid memo')
+        if type(expiration_seconds) is not int or not 0 <= expiration_seconds <= 86400 * 30:
+            raise ValueError('Invalid invoice expiration')
         if type(min_confirmations) is not int or not 1 <= min_confirmations <= 100:
             raise ValueError('Invalid confirmations')
         with self._connect() as db:
             db.execute('BEGIN IMMEDIATE')
             existing = self._get(db, invoice_id)
             if existing:
-                if (existing.required_atoms, existing.min_confirmations) != (required, min_confirmations):
+                if (existing.required_atoms, existing.min_confirmations, existing.memo, existing.expiration_seconds) != (required, min_confirmations, memo, expiration_seconds):
                     raise ValueError('Invoice parameters changed')
                 # Check ownership and chain even when reopening an existing invoice.
                 self.evidence._tip()
@@ -153,9 +173,12 @@ class InvoiceReservations:
             self._check_address(address)
             if self.evidence._tip() != (height, tip):
                 raise EvidenceError("Chain changed during address allocation")
-            record = Reservation(invoice_id, self.policy.ticker, address, required, min_confirmations, max(1, height))
+            record = Reservation(invoice_id, self.policy.ticker, address, required, min_confirmations, max(1, height), memo, int(time.time()), expiration_seconds)
             try:
-                db.execute('INSERT INTO reservations VALUES (?, ?, ?, ?, ?, ?)', (record.invoice_id, record.coin, record.address, record.required_atoms, record.min_confirmations, record.start_height))
+                db.execute(
+                    'INSERT INTO reservations (invoice_id, coin, address, required_atoms, min_confirmations, start_height, memo, created_at, expiration_seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    (record.invoice_id, record.coin, record.address, record.required_atoms, record.min_confirmations, record.start_height, record.memo, record.created_at, record.expiration_seconds),
+                )
             except sqlite3.IntegrityError:
                 raise EvidenceError('Native node returned a previously reserved address') from None
             return record
@@ -167,11 +190,15 @@ class InvoiceReservations:
         if not isinstance(details, dict) or details.get('isvalid') is not True or details.get('ismine') is not True:
             raise EvidenceError('Native wallet does not recognize this address as owned')
 
-    def inspect(self, invoice_id):
+    def get_record(self, invoice_id):
         self._validate_id(invoice_id)
         with self._connect() as db:
             record = self._get(db, invoice_id)
         if record is None:
             raise KeyError(invoice_id)
+        return record
+
+    def inspect(self, invoice_id):
+        record = self.get_record(invoice_id)
         self._check_address(record.address)
         return self.evidence.scan(record.address, record.required_atoms, record.start_height, record.min_confirmations)
