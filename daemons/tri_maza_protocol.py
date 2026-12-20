@@ -56,8 +56,9 @@ class ReceiveProtocol:
             if not isinstance(exponent, int) or exponent < -self.policy.decimals:
                 raise ValueError("Excess precision")
             value = format(value, "f")
+        if not isinstance(value, str):
+            raise ValueError("Expected a bounded decimal string")
         self.policy.parse_amount(value)
-        assert isinstance(value, str)
         return value
 
     @staticmethod
