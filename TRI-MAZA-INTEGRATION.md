@@ -56,7 +56,9 @@ requires a dedicated local wallet, not Bitcart's normal multi-wallet model.
 Docker and both native executables are absent from the current test environment;
 GitHub Actions run 50609183742 successfully ran the 22-test fixture suite
 inside a network-isolated Docker container. This does not validate actual
-native settlement. The expanded 29-test suite passed locally.
+native settlement. The expanded 29-test suite passed locally and in Docker fixture CI run 50609758610.
+
+A separate native genesis-only Docker workflow now builds pinned TRI `dd4e10fc6dd3c60dd7f25d9ca3b0ef451b4b078c` and MAZA `03e8f72746757b603d9855d3130cbffcd5100430` test images, then runs the smoke test with `--network none`, ephemeral data, no real funds, and a non-root user. It checks RPC/chain identity, verbose block shape, wallet address ownership and restart persistence. Build and native execution have not yet been verified; base-image and dependency pinning remain release gates. This does not test funded settlement or integration with the actual Bitcart daemon process.
 
 Seven new request-contract tests cover Bitcart-shaped invoice responses,
 confirmed and partial states, reorgs, restart/idempotency, expiry behavior,
