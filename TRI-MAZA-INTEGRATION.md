@@ -3,8 +3,10 @@
 This branch contains an offline receive-side invoice policy and an experimental
 read-only full-node evidence scanner, not an installed Bitcart currency. No
 supported-currency registry is changed. The scanner accepts an injected RPC
-callable, but no live transport, wallet allocation, persistence, fulfillment,
-signing or broadcast is enabled.
+callable. The branch now also implements a loopback-only authenticated native
+RPC transport and SQLite-backed invoice address reservation for a dedicated
+single-merchant wallet. Bitcart daemon protocol, fulfillment, signing and
+broadcast are not enabled.
 
 ## Verified policy inputs
 
@@ -25,7 +27,7 @@ From the repository root:
 python -m unittest discover -s tests -p 'test_tri_maza*.py' -v
 ```
 
-Seventeen test methods passed locally, covering exact atomic-unit conversion,
+Twenty-two test methods passed locally, covering exact atomic-unit conversion,
 bounds, malformed values, checksum and network rejection, unsupported P2SH
 and payment URIs. MAZA address tests use synthetic public payloads; TRI includes
 a published SDK address fixture.
@@ -45,11 +47,21 @@ RPC callable and a recorded invoice start height, and refuses ranges over
 persistent ledger, check node freshness independently, or provide testnet
 configuration. Fixture success is not live native acceptance.
 
+Five further tests use a real loopback HTTP server and temporary SQLite files.
+They exercise authentication, Decimal decoding, response IDs, redirect/error
+rejection without retry, restart persistence, ownership checks and duplicate
+address rejection. Native source confirms MAZA's `getnewaddress` accepts
+`[\"\", \"legacy\"]`; TRI's older RPC accepts no arguments. The adapter
+requires a dedicated local wallet, not Bitcart's normal multi-wallet model.
+Docker and both native executables are absent from the current test environment;
+GitHub reported no push or PR workflow runs for commit 98eea74. No live
+native or Docker acceptance is claimed.
+
 ## Required before upstream submission
 
 - Confirm supported node versions, RPC contracts, genesis identity and
   test-chain addressing; TRI and MAZA need their own native adapter checks.
-- Implement authenticated RPC transport, Bitcart's daemon protocol, durable wallet/address allocation,
+- Integrate the tested RPC transport and reservation primitives with Bitcart's daemon protocol, multi-wallet allocation,
   transaction synchronization, and confirmation/reorg accounting. Never
   settle solely on mempool observation or unverified RPC metadata.
 - Implement chain-specific SDK classes, currency formatting and Docker
