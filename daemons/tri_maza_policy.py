@@ -8,7 +8,6 @@ import re
 from dataclasses import dataclass
 from hashlib import sha256
 
-
 _ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 _AMOUNT = re.compile(r"(0|[1-9][0-9]{0,12})(?:\.([0-9]+))?", re.ASCII)
 

@@ -12,7 +12,6 @@ from decimal import Decimal
 
 from daemons.tri_maza_node import InvoiceReservations
 
-
 PR_UNPAID = 0
 PR_EXPIRED = 1
 PR_PAID = 3
