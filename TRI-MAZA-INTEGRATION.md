@@ -27,7 +27,7 @@ From the repository root:
 python -m unittest discover -s tests -p 'test_tri_maza*.py' -v
 ```
 
-Twenty-two test methods passed locally, covering exact atomic-unit conversion,
+Twenty-nine test methods passed locally, covering exact atomic-unit conversion,
 bounds, malformed values, checksum and network rejection, unsupported P2SH
 and payment URIs. MAZA address tests use synthetic public payloads; TRI includes
 a published SDK address fixture.
@@ -54,8 +54,19 @@ address rejection. Native source confirms MAZA's `getnewaddress` accepts
 `[\"\", \"legacy\"]`; TRI's older RPC accepts no arguments. The adapter
 requires a dedicated local wallet, not Bitcart's normal multi-wallet model.
 Docker and both native executables are absent from the current test environment;
-GitHub reported no push or PR workflow runs for commit 98eea74. No live
-native or Docker acceptance is claimed.
+GitHub Actions run 50609183742 successfully ran the 22-test fixture suite
+inside a network-isolated Docker container. This does not validate actual
+native settlement. The expanded 29-test suite passed locally.
+
+Seven new request-contract tests cover Bitcart-shaped invoice responses,
+confirmed and partial states, reorgs, restart/idempotency, expiry behavior,
+wallet scope, and migration of existing SQLite reservations. The protocol
+matches the checkout fields used in Bitcart SDK's BTC base class and API
+invoice service. It is not a registered daemon or an SDK integration yet.
+A dedicated single-wallet alias is required. No websocket notification,
+mempool processing, multi-wallet routing, spending or production fulfillment
+is enabled. Expired invoices always require manual reconciliation because
+no trustworthy receipt timestamp is retained.
 
 ## Required before upstream submission
 
