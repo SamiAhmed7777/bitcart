@@ -5,7 +5,7 @@ ARG BUILD_JOBS=4
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates git build-essential cmake ninja-build pkg-config autoconf automake libtool \
     libboost-all-dev libssl-dev libdb++-dev libleveldb-dev libevent-dev zlib1g-dev \
-    libsnappy-dev liblz4-dev libzstd-dev libsqlite3-dev libbz2-dev libgflags-dev \
+    libsnappy-dev liblz4-dev libzstd-dev libsqlite3-dev libbz2-dev liblzma-dev libgflags-dev \
     libminiupnpc-dev python3 curl && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 RUN git init && git remote add origin https://github.com/SamiAhmed7777/triangles_v5.git && \
