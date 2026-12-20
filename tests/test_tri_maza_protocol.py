@@ -1,17 +1,18 @@
 """Bitcart request-contract fixtures; no SDK registration or live chain."""
 
+import sqlite3
+import unittest
 from decimal import Decimal
 from pathlib import Path
-import sqlite3
 from tempfile import TemporaryDirectory
-import unittest
+
+from test_tri_maza_evidence import h
+from test_tri_maza_node import NativeFixture
 
 from daemons.tri_maza_evidence import EvidenceError
 from daemons.tri_maza_node import InvoiceReservations
 from daemons.tri_maza_policy import MAZA, TRI
-from daemons.tri_maza_protocol import ReceiveProtocol, PR_EXPIRED, PR_PAID, PR_UNCONFIRMED, PR_UNPAID
-from test_tri_maza_node import NativeFixture
-from test_tri_maza_evidence import h
+from daemons.tri_maza_protocol import PR_EXPIRED, PR_PAID, PR_UNCONFIRMED, PR_UNPAID, ReceiveProtocol
 
 
 class ProtocolTests(unittest.TestCase):
@@ -102,7 +103,8 @@ class ProtocolTests(unittest.TestCase):
             node = NativeFixture(TRI)
             with sqlite3.connect(path) as db:
                 db.execute(
-                    "CREATE TABLE reservations (invoice_id TEXT, coin TEXT, address TEXT, required_atoms INTEGER, min_confirmations INTEGER, start_height INTEGER, PRIMARY KEY(coin, invoice_id), UNIQUE(coin,address))"
+                    "CREATE TABLE reservations (invoice_id TEXT, coin TEXT, address TEXT, required_atoms INTEGER, "
+                    "min_confirmations INTEGER, start_height INTEGER, PRIMARY KEY(coin, invoice_id), UNIQUE(coin,address))"
                 )
                 db.execute(
                     "INSERT INTO reservations VALUES (?, ?, ?, ?, ?, ?)", ("req-old", "TRI", node.result, 1000000, 1, 2)

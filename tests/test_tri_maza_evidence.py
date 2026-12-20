@@ -1,12 +1,13 @@
 """RPC-contract fixtures only; no live blockchain or funds."""
 
 import copy
-from decimal import Decimal
 import unittest
+from decimal import Decimal
 
-from daemons.tri_maza_evidence import EvidenceError, FullNodeEvidence, GENESIS
-from daemons.tri_maza_policy import MAZA, TRI
 from test_tri_maza_policy import address
+
+from daemons.tri_maza_evidence import GENESIS, EvidenceError, FullNodeEvidence
+from daemons.tri_maza_policy import MAZA, TRI
 
 
 def h(n):

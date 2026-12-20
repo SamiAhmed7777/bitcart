@@ -5,10 +5,10 @@ A dedicated wallet alias is required; arbitrary xpubs, spending, Lightning,
 fee quotes, and global wallet balances are deliberately unsupported.
 """
 
-from decimal import Decimal
 import re
 import secrets
 import time
+from decimal import Decimal
 
 from daemons.tri_maza_node import InvoiceReservations
 
@@ -80,7 +80,7 @@ class ReceiveProtocol:
 
     def recommended_fee(self, _target, *, wallet):
         self._wallet(wallet)
-        return None
+        return
 
     def validateaddress(self, address, *, wallet):
         self._wallet(wallet)

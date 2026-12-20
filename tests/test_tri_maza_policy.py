@@ -53,9 +53,8 @@ class InvoicePolicyTests(unittest.TestCase):
                 1.2,
                 "0." + "0" * policy.decimals + "1",
             ):
-                with self.subTest(policy=policy.ticker, amount=amount):
-                    with self.assertRaises(ValueError):
-                        policy.parse_amount(amount)
+                with self.subTest(policy=policy.ticker, amount=amount), self.assertRaises(ValueError):
+                    policy.parse_amount(amount)
 
     def test_limits(self):
         for policy in (TRI, MAZA):

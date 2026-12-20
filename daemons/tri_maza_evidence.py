@@ -6,12 +6,12 @@ store keys, publish events, or authorize fulfillment. It scans a bounded
 range from an externally recorded invoice creation height.
 """
 
+import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
-import re
-from typing import Callable
 
-from daemons.tri_maza_policy import CoinPolicy, MAZA, TRI
+from daemons.tri_maza_policy import MAZA, TRI, CoinPolicy
 
 GENESIS = {
     "TRI": "7e7a6e4dd5fe895106fca912dfbacaeaf2a89e76c6a588df8ff96e0e18b96021",
@@ -119,6 +119,28 @@ class FullNodeEvidence:
             # RPC failures and malformed results cannot become zero receipts.
             raise EvidenceError("Incomplete or malformed node response") from exc
 
+    def _payment_outputs(self, tx):
+        vin, vout = tx["vin"], tx["vout"]
+        if not isinstance(vin, list) or not vin or not isinstance(vout, list) or not vout:
+            raise EvidenceError("Missing decoded inputs or outputs")
+        if any("coinbase" in item for item in vin):
+            return []
+        # TRI coinstake begins with an empty zero-value output.
+        if self.policy == TRI and _atoms(self.policy, vout[0]["value"]) == 0 and vout[0]["scriptPubKey"].get("asm") == "":
+            return []
+        return vout
+
+    def _matches_script(self, script, script_hex, script_asm):
+        # TRI classic verbose block RPC supplies asm but omits hex.
+        if self.policy == TRI:
+            matches = script.get("type") == "pubkeyhash" and script.get("asm") == script_asm
+            if matches and "hex" in script and script["hex"] != script_hex:
+                raise EvidenceError("Contradictory TRI script representation")
+            return matches
+        if not isinstance(script.get("hex"), str):
+            raise EvidenceError("Missing MAZA output script hex")
+        return script["hex"] == script_hex
+
     def _scan(self, payload, required_atoms, start_height, min_confirmations):
         tip_height, tip = self._tip()
         if start_height > tip_height + 1 or tip_height - start_height + 1 > MAX_SCAN_BLOCKS:
@@ -137,33 +159,11 @@ class FullNodeEvidence:
                 raise EvidenceError("Missing decoded block transactions")
             for tx in block["tx"]:
                 txid = _hash(tx["txid"])
-                vin, vout = tx["vin"], tx["vout"]
-                if not isinstance(vin, list) or not vin or not isinstance(vout, list) or not vout:
-                    raise EvidenceError("Missing decoded inputs or outputs")
-                if any("coinbase" in item for item in vin):
-                    continue
-                # TRI coinstake begins with an empty zero-value output.
-                if (
-                    self.policy == TRI
-                    and _atoms(self.policy, vout[0]["value"]) == 0
-                    and vout[0]["scriptPubKey"].get("asm") == ""
-                ):
-                    continue
-                for index, output in enumerate(vout):
+                for index, output in enumerate(self._payment_outputs(tx)):
                     n = _nonnegative_int(output["n"])
                     if n != index:
                         raise EvidenceError("Invalid output numbering")
-                    script = output["scriptPubKey"]
-                    # TRI classic verbose block RPC supplies asm but omits hex.
-                    if self.policy == TRI:
-                        matches = script.get("type") == "pubkeyhash" and script.get("asm") == script_asm
-                        if matches and "hex" in script and script["hex"] != script_hex:
-                            raise EvidenceError("Contradictory TRI script representation")
-                    else:
-                        if not isinstance(script.get("hex"), str):
-                            raise EvidenceError("Missing MAZA output script hex")
-                        matches = script["hex"] == script_hex
-                    if not matches:
+                    if not self._matches_script(output["scriptPubKey"], script_hex, script_asm):
                         continue
                     outpoint = (txid, n)
                     if outpoint in seen:

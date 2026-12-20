@@ -6,13 +6,12 @@ authenticated RPC, chain identity, decoded genesis and address ownership,
 and restart persistence; it does not verify funded settlement.
 """
 
-import os
-from pathlib import Path
 import secrets
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 import time
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from daemons.tri_maza_evidence import GENESIS
 from daemons.tri_maza_node import LoopbackRPC, NodeError
@@ -23,6 +22,17 @@ def require_isolation():
     interfaces = {p.name for p in Path("/sys/class/net").iterdir()}
     if interfaces != {"lo"}:
         raise RuntimeError("Native smoke requires Docker --network none")
+
+
+def stop(proc):
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=60)
+        except subprocess.TimeoutExpired as exc:
+            proc.kill()
+            proc.wait()
+            raise RuntimeError("Native daemon did not shut down cleanly") from exc
 
 
 def run(policy):
@@ -56,16 +66,6 @@ def run(policy):
 
             def start():
                 return subprocess.Popen([daemon, *common, *flags], stdout=log, stderr=subprocess.STDOUT)
-
-            def stop(proc):
-                if proc.poll() is None:
-                    proc.terminate()
-                    try:
-                        proc.wait(timeout=60)
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
-                        proc.wait()
-                        raise RuntimeError("Native daemon did not shut down cleanly")
 
             def ready(proc):
                 for _ in range(120):
@@ -108,7 +108,7 @@ def run(policy):
                 assert policy.validate_address(new_addr) and new_addr not in addresses
             finally:
                 stop(proc)
-    print(f"PASS: {policy.ticker} isolated genesis, real RPC, address allocation and restart; no settlement tested")
+    sys.stdout.write(f"PASS: {policy.ticker} isolated genesis, RPC, address allocation and restart; no settlement tested\n")
 
 
 if __name__ == "__main__":

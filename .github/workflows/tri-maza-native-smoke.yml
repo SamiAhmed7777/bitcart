@@ -1,4 +1,5 @@
 name: TRI and MAZA Native Daemon Smoke
+
 on:
   push:
     branches: [integration/tri-maza]
@@ -6,13 +7,24 @@ on:
       - 'tests/native/**'
       - '.github/workflows/tri-maza-native-smoke.yml'
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow_ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
   native-smoke:
     name: native-smoke
     runs-on: ubuntu-latest
     timeout-minutes: 60
+
     strategy:
       fail-fast: false
       matrix:
@@ -23,6 +35,7 @@ jobs:
           - coin: MAZA
             dockerfile: tests/native/Dockerfile.maza
             image: bitcart-maza-native:lab
+
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -1,19 +1,20 @@
 """Local loopback HTTP and durable SQLite tests; node responses are fixtures."""
 
 import base64
+import json
+import unittest
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
-import unittest
+
+from test_tri_maza_evidence import Node
+from test_tri_maza_policy import address
 
 from daemons.tri_maza_evidence import EvidenceError
 from daemons.tri_maza_node import InvoiceReservations, LoopbackRPC, NodeError
 from daemons.tri_maza_policy import MAZA, TRI
-from test_tri_maza_evidence import Node
-from test_tri_maza_policy import address
 
 
 class NativeFixture(Node):

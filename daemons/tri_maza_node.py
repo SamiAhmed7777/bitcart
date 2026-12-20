@@ -6,16 +6,16 @@ Bitcart registration are provided here.
 """
 
 import base64
-from contextlib import contextmanager
-from dataclasses import dataclass
-from decimal import Decimal
-from http.client import HTTPConnection, HTTPException
 import json
-from pathlib import Path
 import re
 import secrets
 import sqlite3
 import time
+from contextlib import contextmanager
+from dataclasses import dataclass
+from decimal import Decimal
+from http.client import HTTPConnection, HTTPException
+from pathlib import Path
 
 from daemons.tri_maza_evidence import EvidenceError, FullNodeEvidence
 from daemons.tri_maza_policy import MAZA, TRI
@@ -160,7 +160,8 @@ class InvoiceReservations:
 
     def _get(self, db, invoice_id):
         row = db.execute(
-            "SELECT invoice_id, coin, address, required_atoms, min_confirmations, start_height, memo, created_at, expiration_seconds FROM reservations WHERE coin=? AND invoice_id=?",
+            "SELECT invoice_id, coin, address, required_atoms, min_confirmations, start_height, "
+            "memo, created_at, expiration_seconds FROM reservations WHERE coin=? AND invoice_id=?",
             (self.policy.ticker, invoice_id),
         ).fetchone()
         return Reservation(*row) if row else None
@@ -208,7 +209,8 @@ class InvoiceReservations:
             )
             try:
                 db.execute(
-                    "INSERT INTO reservations (invoice_id, coin, address, required_atoms, min_confirmations, start_height, memo, created_at, expiration_seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO reservations (invoice_id, coin, address, required_atoms, min_confirmations, "
+                    "start_height, memo, created_at, expiration_seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         record.invoice_id,
                         record.coin,
