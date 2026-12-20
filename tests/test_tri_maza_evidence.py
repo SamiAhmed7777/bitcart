@@ -58,9 +58,7 @@ class Node:
 
 
 class NodeEvidenceTests(unittest.TestCase):
-    def scan(
-        self, policy: CoinPolicy, node: RpcCallable, amount: str = "2", conf: int = 2, start: int = 1
-    ) -> InvoiceEvidence:
+    def scan(self, policy: CoinPolicy, node: RpcCallable, amount: str = "2", conf: int = 2, start: int = 1) -> InvoiceEvidence:
         return FullNodeEvidence(policy, node).scan(address(policy.p2pkh), policy.parse_amount(amount), start, conf)
 
     def test_partial_and_multiple_outputs(self) -> None:
