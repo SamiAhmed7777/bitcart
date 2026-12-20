@@ -88,7 +88,8 @@ class ProtocolTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     protocol.add_request("1", expiration=expire, wallet="native:merchant")
             self.assertEqual(node.calls, 0)
-            self.assertIsNone(protocol.recommended_fee(2, wallet="native:merchant"))
+            fee_method: Callable[..., object] = protocol.recommended_fee
+            self.assertIsNone(fee_method(2, wallet="native:merchant"))
             with self.assertRaises(ValueError):
                 protocol.get_request("invalid", wallet="native:merchant")
 
