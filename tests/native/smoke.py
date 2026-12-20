@@ -5,6 +5,7 @@ existing wallets, external peers, or production keys are used. It verifies
 authenticated RPC, chain identity, decoded genesis and address ownership,
 and restart persistence; it does not verify funded settlement.
 """
+
 import os
 from pathlib import Path
 import secrets
@@ -37,12 +38,22 @@ def run(policy):
         common = [f"-datadir={root}", f"-conf={conf}", f"-rpcport={port}"]
         flags = ["-daemon=0", "-server=1", "-rpcbind=127.0.0.1", "-listen=0", "-upnp=0", "-dnsseed=0", "-connect=127.0.0.1:1"]
         if policy == TRI:
-            flags += ["-notor=1", "-recovery-mode=1", "-i2p=0", "-nobootstrap=1", "-snapshot=0",
-                      "-staking=0", "-noseedurl=1", "-onionseed=0", "-keypool=50"]
+            flags += [
+                "-notor=1",
+                "-recovery-mode=1",
+                "-i2p=0",
+                "-nobootstrap=1",
+                "-snapshot=0",
+                "-staking=0",
+                "-noseedurl=1",
+                "-onionseed=0",
+                "-keypool=50",
+            ]
         else:
             flags += ["-discover=0", "-listenonion=0", "-addresstype=legacy", "-keypool=50"]
         rpc = LoopbackRPC(port, "fixture", password)
         with (root / "daemon.log").open("wb") as log:
+
             def start():
                 return subprocess.Popen([daemon, *common, *flags], stdout=log, stderr=subprocess.STDOUT)
 

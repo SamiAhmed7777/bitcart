@@ -1,4 +1,4 @@
-name: TRI and MAZA native daemon smoke
+name: TRI and MAZA Native Daemon Smoke
 on:
   push:
     branches: [integration/tri-maza]
@@ -10,6 +10,7 @@ permissions:
   contents: read
 jobs:
   native-smoke:
+    name: native-smoke
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -23,17 +24,23 @@ jobs:
             dockerfile: tests/native/Dockerfile.maza
             image: bitcart-maza-native:lab
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Build pinned native daemon
-        run: docker build --build-arg BUILD_JOBS=2 -f "${{ matrix.dockerfile }}" -t "${{ matrix.image }}" tests/native
+        env:
+          NATIVE_DOCKERFILE: ${{ matrix.dockerfile }}
+          NATIVE_IMAGE: ${{ matrix.image }}
+        run: docker build --build-arg BUILD_JOBS=2 -f "$NATIVE_DOCKERFILE" -t "$NATIVE_IMAGE" tests/native
       - name: Verify genesis, real native RPC, wallet allocation and restart in isolated container
+        env:
+          NATIVE_IMAGE: ${{ matrix.image }}
+          NATIVE_COIN: ${{ matrix.coin }}
         run: |
           docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
             --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
             -e PYTHONPATH=/work -e PYTHONDONTWRITEBYTECODE=1 \
-            -v "$PWD:/work:ro" -w /work --entrypoint python3 "${{ matrix.image }}" \
-            tests/native/smoke.py "${{ matrix.coin }}"
+            -v "$PWD:/work:ro" -w /work --entrypoint python3 "$NATIVE_IMAGE" \
+            tests/native/smoke.py "$NATIVE_COIN"
       - name: Scope
         run: echo 'Native genesis smoke only; funded invoice lifecycle is not tested.'

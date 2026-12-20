@@ -15,6 +15,14 @@ RUN git init && git remote add origin https://github.com/SamiAhmed7777/maza.git 
 RUN test "$(grep -Fxc '#include <future>' src/httpserver.cpp)" = 1 && \
     sed -i '/^#include <future>$/i #include <deque>' src/httpserver.cpp && \
     grep -Fxq '#include <deque>' src/httpserver.cpp
+# Boost 1.73+ no longer exposes bind placeholders globally via transitive headers.
+# Scope the compatibility imports to the two legacy translation units.
+RUN test "$(grep -Fxc '#include <boost/thread.hpp>' src/validation.cpp)" = 1 && \
+    test "$(grep -Fxc '#include <boost/signals2/signal.hpp>' src/validationinterface.cpp)" = 1 && \
+    sed -i '/^#include <boost\/thread.hpp>$/a #include <boost/bind/bind.hpp>\nusing boost::placeholders::_1;\nusing boost::placeholders::_2;' src/validation.cpp && \
+    sed -i '/^#include <boost\/signals2\/signal.hpp>$/a #include <boost/bind/bind.hpp>\nusing boost::placeholders::_1;\nusing boost::placeholders::_2;\nusing boost::placeholders::_3;' src/validationinterface.cpp && \
+    grep -Fxq 'using boost::placeholders::_2;' src/validation.cpp && \
+    grep -Fxq 'using boost::placeholders::_3;' src/validationinterface.cpp
 RUN ./autogen.sh && ./configure --without-gui --with-incompatible-bdb --disable-tests --disable-bench --without-miniupnpc && \
     make -j"$BUILD_JOBS" && install -m 0755 src/mazad src/maza-cli /usr/local/bin/
 RUN groupadd -g 10001 lab && useradd -u 10001 -g 10001 -M lab

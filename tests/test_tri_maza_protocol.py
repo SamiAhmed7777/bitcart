@@ -1,4 +1,5 @@
 """Bitcart request-contract fixtures; no SDK registration or live chain."""
+
 from decimal import Decimal
 from pathlib import Path
 import sqlite3
@@ -100,8 +101,12 @@ class ProtocolTests(unittest.TestCase):
             path = Path(directory) / "legacy.db"
             node = NativeFixture(TRI)
             with sqlite3.connect(path) as db:
-                db.execute("CREATE TABLE reservations (invoice_id TEXT, coin TEXT, address TEXT, required_atoms INTEGER, min_confirmations INTEGER, start_height INTEGER, PRIMARY KEY(coin, invoice_id), UNIQUE(coin,address))")
-                db.execute("INSERT INTO reservations VALUES (?, ?, ?, ?, ?, ?)", ("req-old", "TRI", node.result, 1000000, 1, 2))
+                db.execute(
+                    "CREATE TABLE reservations (invoice_id TEXT, coin TEXT, address TEXT, required_atoms INTEGER, min_confirmations INTEGER, start_height INTEGER, PRIMARY KEY(coin, invoice_id), UNIQUE(coin,address))"
+                )
+                db.execute(
+                    "INSERT INTO reservations VALUES (?, ?, ?, ?, ?, ?)", ("req-old", "TRI", node.result, 1000000, 1, 2)
+                )
             repo = InvoiceReservations(path, TRI, node)
             self.assertEqual(repo.get_record("req-old").address, node.result)
             self.assertEqual(repo.get_record("req-old").created_at, 0)

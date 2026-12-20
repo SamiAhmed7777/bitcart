@@ -3,6 +3,7 @@
 Not a daemon or a settlement engine; callers must verify network identity and
 obtain addresses and canonical transaction evidence from the relevant full node.
 """
+
 from dataclasses import dataclass
 from hashlib import sha256
 import re

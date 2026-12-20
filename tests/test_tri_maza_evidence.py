@@ -1,4 +1,5 @@
 """RPC-contract fixtures only; no live blockchain or funds."""
+
 import copy
 from decimal import Decimal
 import unittest
@@ -25,15 +26,21 @@ class Node:
         if policy == MAZA:
             self.script["hex"] = "76a914" + payload + "88ac"
         self.blocks = {
-            1: {"hash": h(1), "height": 1, "previousblockhash": self.genesis, "tx": [
-                self.tx(10, "1.25", "0.25"), self.tx(11, "99", coinbase=True)
-            ]},
+            1: {
+                "hash": h(1),
+                "height": 1,
+                "previousblockhash": self.genesis,
+                "tx": [self.tx(10, "1.25", "0.25"), self.tx(11, "99", coinbase=True)],
+            },
             2: {"hash": h(2), "height": 2, "previousblockhash": h(1), "tx": [self.tx(12, "0.75")]},
         }
 
     def tx(self, txid, *amounts, coinbase=False):
-        return {"txid": h(txid), "vin": [{"coinbase": "00"} if coinbase else {"txid": h(99), "vout": 1}],
-                "vout": [{"n": i, "value": Decimal(a), "scriptPubKey": copy.deepcopy(self.script)} for i, a in enumerate(amounts)]}
+        return {
+            "txid": h(txid),
+            "vin": [{"coinbase": "00"} if coinbase else {"txid": h(99), "vout": 1}],
+            "vout": [{"n": i, "value": Decimal(a), "scriptPubKey": copy.deepcopy(self.script)} for i, a in enumerate(amounts)],
+        }
 
     def __call__(self, method, *args):
         if method == "getblockchaininfo":
@@ -116,6 +123,7 @@ class NodeEvidenceTests(unittest.TestCase):
     def test_disconnected_and_malformed(self):
         def broken(*args):
             raise TimeoutError
+
         with self.assertRaises(EvidenceError):
             self.scan(TRI, broken)
         n = Node(MAZA)

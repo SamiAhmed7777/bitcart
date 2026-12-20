@@ -5,6 +5,7 @@ decodes JSON numbers as Decimal. This module does not allocate addresses,
 store keys, publish events, or authorize fulfillment. It scans a bounded
 range from an externally recorded invoice creation height.
 """
+
 from dataclasses import dataclass
 from decimal import Decimal
 import re
@@ -142,7 +143,11 @@ class FullNodeEvidence:
                 if any("coinbase" in item for item in vin):
                     continue
                 # TRI coinstake begins with an empty zero-value output.
-                if self.policy == TRI and _atoms(self.policy, vout[0]["value"]) == 0 and vout[0]["scriptPubKey"].get("asm") == "":
+                if (
+                    self.policy == TRI
+                    and _atoms(self.policy, vout[0]["value"]) == 0
+                    and vout[0]["scriptPubKey"].get("asm") == ""
+                ):
                     continue
                 for index, output in enumerate(vout):
                     n = _nonnegative_int(output["n"])

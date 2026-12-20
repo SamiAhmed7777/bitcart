@@ -4,6 +4,7 @@ This is the protocol/service layer, not an enabled Bitcart network daemon.
 A dedicated wallet alias is required; arbitrary xpubs, spending, Lightning,
 fee quotes, and global wallet balances are deliberately unsupported.
 """
+
 from decimal import Decimal
 import re
 import secrets

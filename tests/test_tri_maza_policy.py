@@ -1,4 +1,5 @@
 """Offline unit tests; no daemon, keys, funds or external requests."""
+
 import unittest
 from hashlib import sha256
 
@@ -32,9 +33,26 @@ class InvoicePolicyTests(unittest.TestCase):
 
     def test_bad_amounts(self):
         for policy in (TRI, MAZA):
-            for amount in ("0", "-1", "+1", "1e2", "0.0", "01", "1.", ".1", " 1", "1\n",
-                           "NaN", "Infinity", "１２", "9"*100, None, 1, 1.2,
-                           "0." + "0"*policy.decimals + "1"):
+            for amount in (
+                "0",
+                "-1",
+                "+1",
+                "1e2",
+                "0.0",
+                "01",
+                "1.",
+                ".1",
+                " 1",
+                "1\n",
+                "NaN",
+                "Infinity",
+                "１２",
+                "9" * 100,
+                None,
+                1,
+                1.2,
+                "0." + "0" * policy.decimals + "1",
+            ):
                 with self.subTest(policy=policy.ticker, amount=amount):
                     with self.assertRaises(ValueError):
                         policy.parse_amount(amount)
@@ -59,7 +77,7 @@ class InvoicePolicyTests(unittest.TestCase):
             self.assertFalse(policy.validate_address(address(111)))
             self.assertFalse(policy.validate_address(valid[:-1] + ("1" if valid[-1] != "1" else "2")))
             self.assertFalse(policy.validate_address(valid + " "))
-            self.assertFalse(policy.validate_address("0"*34))
+            self.assertFalse(policy.validate_address("0" * 34))
             self.assertFalse(policy.validate_address(None))
         self.assertTrue(TRI.validate_address("TWrw4PfBWQkanfBfEVrAhLkhjyJaMQLNE6"))
 
