@@ -12,12 +12,7 @@ RUN git init && git remote add origin https://github.com/SamiAhmed7777/maza.git 
     git checkout --detach FETCH_HEAD && \
     test "$(git rev-parse HEAD)" = 03e8f72746757b603d9855d3130cbffcd5100430
 # The pinned source uses std::deque; newer GCC requires its direct header.
-RUN test "$(grep -c '^#include <future> && ./configure --without-gui --with-incompatible-bdb --disable-tests --disable-bench --without-miniupnpc && \
-    make -j"$BUILD_JOBS" && install -m 0755 src/mazad src/maza-cli /usr/local/bin/
-RUN groupadd -g 10001 lab && useradd -u 10001 -g 10001 -M lab
-USER 10001:10001
-WORKDIR /tmp
- src/httpserver.cpp)" = 1 && \
+RUN test "$(grep -Fxc '#include <future>' src/httpserver.cpp)" = 1 && \
     sed -i '/^#include <future>$/i #include <deque>' src/httpserver.cpp && \
     grep -Fxq '#include <deque>' src/httpserver.cpp
 RUN ./autogen.sh && ./configure --without-gui --with-incompatible-bdb --disable-tests --disable-bench --without-miniupnpc && \
