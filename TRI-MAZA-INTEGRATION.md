@@ -10,10 +10,10 @@ broadcast are not enabled.
 
 ## Verified policy inputs
 
-* TRI: six decimal places; mainnet P2PKH version 65; `Triangles:` URI;
+- TRI: six decimal places; mainnet P2PKH version 65; `Triangles:` URI;
   merchant quote limit 2,222,222 TRI. See
   https://github.com/SamiAhmed7777/triangles-sdk.
-* MAZA: eight decimal places; mainnet P2PKH version 50; `maza:` URI. See
+- MAZA: eight decimal places; mainnet P2PKH version 50; `maza:` URI. See
   https://github.com/SamiAhmed7777/maza-sdk. The code's signed 64-bit ceiling
   is a software bound, not a monetary-supply limit.
 

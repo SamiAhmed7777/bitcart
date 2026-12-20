@@ -4,10 +4,10 @@ on:
   push:
     branches: [integration/tri-maza]
     paths:
-      - 'daemons/tri_maza*.py'
-      - 'tests/test_tri_maza_*.py'
-      - 'tests/native/**'
-      - '.github/workflows/tri-maza-native-smoke.yml'
+      - "daemons/tri_maza*.py"
+      - "tests/test_tri_maza_*.py"
+      - "tests/native/**"
+      - ".github/workflows/tri-maza-native-smoke.yml"
   workflow_dispatch:
 
 concurrency:
