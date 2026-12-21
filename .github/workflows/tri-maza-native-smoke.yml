@@ -51,18 +51,27 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          python-version: '3.12'
+          python-version: "3.12"
           enable-cache: false
       - name: Prepare portable locked SDK dependencies for offline execution
         run: |
+          export UV_PYTHON_INSTALL_DIR="$RUNNER_TEMP/native-sdk-managed-python"
+          uv python install 3.12
+          installed_python="$(uv python find --managed-python 3.12)"
+          installed_python="$(realpath "$installed_python")"
+          test -x "$installed_python"
+          case "$installed_python" in "$UV_PYTHON_INSTALL_DIR"/*) ;; *) exit 1 ;; esac
+          runtime="$(dirname "$(dirname "$installed_python")")"
           mkdir -p "$RUNNER_TEMP/native-sdk"
-          runtime="$(dirname "$(dirname "$(realpath "$(uv python find --managed-python 3.12)")")")"
           cp -a "$runtime" "$RUNNER_TEMP/native-sdk/runtime"
+          test -x "$RUNNER_TEMP/native-sdk/runtime/bin/python3.12"
           uv export --frozen --no-default-groups --group web --group daemon-base \
             --no-emit-project --no-hashes --output-file "$RUNNER_TEMP/native-sdk-constraints.txt"
-          uv pip install --python 3.12 --target "$RUNNER_TEMP/native-sdk/packages" \
+          uv pip install --python "$installed_python" --target "$RUNNER_TEMP/native-sdk/packages" \
             --only-binary :all: --constraint "$RUNNER_TEMP/native-sdk-constraints.txt" bitcart python-decouple
           chmod a+rx "$RUNNER_TEMP/native-sdk"
+          PYTHONPATH="$RUNNER_TEMP/native-sdk/packages" "$RUNNER_TEMP/native-sdk/runtime/bin/python3.12" \
+            -c 'from importlib.metadata import version; from bitcart.coins.btc import BTC; assert version("bitcart") == "1.19.5.0"'
       - name: Build pinned native daemon
         env:
           NATIVE_DOCKERFILE: ${{ matrix.dockerfile }}
