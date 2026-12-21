@@ -10,7 +10,7 @@ from typing import Any
 from unittest.mock import patch
 
 from aiohttp.test_utils import TestServer, make_mocked_request
-from bitcart import BTC
+from bitcart.coins.btc import BTC
 from tri_maza_daemon import NativeReceiveDaemon, NodeError
 
 from daemons.tri_maza_node import InvoiceReservations
