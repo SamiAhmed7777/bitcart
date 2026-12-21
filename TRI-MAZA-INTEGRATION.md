@@ -5,8 +5,8 @@ read-only full-node evidence scanner, not an installed Bitcart currency. No
 supported-currency registry is changed. The scanner accepts an injected RPC
 callable. The branch now also implements a loopback-only authenticated native
 RPC transport and SQLite-backed invoice address reservation for a dedicated
-single-merchant wallet. Bitcart daemon protocol, fulfillment, signing and
-broadcast are not enabled.
+single-merchant wallet. The standalone lab adapter is not registered or
+connected to merchant fulfillment; signing and broadcast are not enabled.
 
 ## Verified policy inputs
 
@@ -84,3 +84,7 @@ no trustworthy receipt timestamp is retained.
   outages and wrong-chain configurations, with no production keys or funds.
 - Verify both integrations in Bitcart CI and open separate upstream changes
   where appropriate. Keep them unlisted until end-to-end tests pass.
+
+### Lab RPC boundary
+
+The experimental `NativeReceiveDaemon` adapts the receive protocol to Bitcart’s authenticated JSON-RPC router. It binds to loopback only if explicitly started by an embedding lab, has no CLI or default credentials, and exposes no key import or spending methods. The Python test exercises the actual authenticated request handler for both currencies using synthetic protocol responses. This is not a native checkout, SDK registration, Docker deployment, or payment event test.
