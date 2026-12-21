@@ -1,0 +1,44 @@
+diff --git a/bitcart/coins/__init__.py b/bitcart/coins/__init__.py
+--- a/bitcart/coins/__init__.py
++++ b/bitcart/coins/__init__.py
+@@ -5,6 +5,7 @@
+ from .grs import GRS
+ from .ltc import LTC
+ from .matic import MATIC
++from .tri import TRI
+ from .trx import TRX
+ from .xmr import XMR
+ from .xrg import XRG
+@@ -20,6 +21,7 @@ COINS = {
+     "TRX": TRX,
+     "XRG": XRG,
+     "GRS": GRS,
++    "TRI": TRI,
+ }
+ 
+ __all__ = list(COINS.keys()) + ["COINS"]
+diff --git a/bitcart/__init__.py b/bitcart/__init__.py
+--- a/bitcart/__init__.py
++++ b/bitcart/__init__.py
+@@ -1,6 +1,6 @@
+ from universalasync import async_to_sync
+ 
+-from .coins import BCH, BNB, BTC, COINS, ETH, GRS, LTC, MATIC, TRX, XMR, XRG  # noqa: F401
++from .coins import BCH, BNB, BTC, COINS, ETH, GRS, LTC, MATIC, TRI, TRX, XMR, XRG  # noqa: F401
+ from .errors import errors
+ from .manager import APIManager
+ from .providers.jsonrpcrequests import RPCProxy
+diff --git a/bitcart/coins/tri.py b/bitcart/coins/tri.py
+new file mode 100644
+--- /dev/null
++++ b/bitcart/coins/tri.py
+@@ -0,0 +1,9 @@
++from .btc import BTC
++
++
++class TRI(BTC):
++    """Client for the experimental Cryptographic Triangles receive daemon."""
++
++    coin_name = "TRI"
++    friendly_name = "Cryptographic Triangles"
++    RPC_URL = "http://localhost:5011"
