@@ -5,10 +5,9 @@ import unittest
 from decimal import Decimal
 from typing import Any, NoReturn
 
-from test_tri_maza_policy import address
-
 from daemons.tri_maza_evidence import GENESIS, EvidenceError, FullNodeEvidence, InvoiceEvidence, RpcCallable
 from daemons.tri_maza_policy import MAZA, TRI, CoinPolicy
+from tests.test_tri_maza_policy import address
 
 
 def h(n: int) -> str:

@@ -7,13 +7,12 @@ from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from test_tri_maza_evidence import h
-from test_tri_maza_node import NativeFixture
-
 from daemons.tri_maza_evidence import EvidenceError
 from daemons.tri_maza_node import InvoiceReservations
 from daemons.tri_maza_policy import MAZA, TRI, CoinPolicy
 from daemons.tri_maza_protocol import PR_EXPIRED, PR_PAID, PR_UNCONFIRMED, PR_UNPAID, ReceiveProtocol
+from tests.test_tri_maza_evidence import h
+from tests.test_tri_maza_node import NativeFixture
 
 
 class ProtocolTests(unittest.TestCase):

@@ -10,12 +10,11 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 from typing import Any, cast
 
-from test_tri_maza_evidence import Node
-from test_tri_maza_policy import address
-
 from daemons.tri_maza_evidence import EvidenceError
 from daemons.tri_maza_node import InvoiceReservations, LoopbackRPC, NodeError
 from daemons.tri_maza_policy import MAZA, TRI, CoinPolicy
+from tests.test_tri_maza_evidence import Node
+from tests.test_tri_maza_policy import address
 
 
 class NativeFixture(Node):
