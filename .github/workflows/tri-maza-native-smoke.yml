@@ -49,6 +49,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          python-version: '3.12'
+          enable-cache: false
+      - name: Prepare portable locked SDK dependencies for offline execution
+        run: |
+          mkdir -p "$RUNNER_TEMP/native-sdk"
+          runtime="$(dirname "$(dirname "$(realpath "$(uv python find --managed-python 3.12)")")")"
+          cp -a "$runtime" "$RUNNER_TEMP/native-sdk/runtime"
+          uv export --frozen --no-default-groups --group web --group daemon-base \
+            --no-emit-project --no-hashes --output-file "$RUNNER_TEMP/native-sdk-constraints.txt"
+          uv pip install --python 3.12 --target "$RUNNER_TEMP/native-sdk/packages" \
+            --only-binary :all: --constraint "$RUNNER_TEMP/native-sdk-constraints.txt" bitcart python-decouple
+          chmod a+rx "$RUNNER_TEMP/native-sdk"
       - name: Build pinned native daemon
         env:
           NATIVE_DOCKERFILE: ${{ matrix.dockerfile }}
@@ -61,8 +75,9 @@ jobs:
         run: |
           docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
             --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
-            -e PYTHONPATH=/work -e PYTHONDONTWRITEBYTECODE=1 \
-            -v "$PWD:/work:ro" -w /work --entrypoint python3 "$NATIVE_IMAGE" \
-            tests/native/smoke.py "$NATIVE_COIN"
+            -e PYTHONPATH=/work:/sdk/packages -e PYTHONDONTWRITEBYTECODE=1 \
+            -v "$PWD:/work:ro" -v "$RUNNER_TEMP/native-sdk:/sdk:ro" \
+            -w /work --entrypoint /sdk/runtime/bin/python3.12 "$NATIVE_IMAGE" \
+            tests/native/smoke.py "$NATIVE_COIN" --with-sdk
       - name: Scope
-        run: echo 'Native genesis and unpaid invoice smoke only; sync flag is a fixture and settlement is not tested.'
+        run: echo 'Native genesis and unpaid invoice smoke only. The launcher checks unmodified sync evidence; funded settlement is not tested.'

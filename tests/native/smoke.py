@@ -6,6 +6,7 @@ authenticated RPC, chain identity, decoded genesis and address ownership,
 and unpaid request persistence; it does not verify funded settlement.
 """
 
+import asyncio
 import secrets
 import subprocess
 import sys
@@ -78,7 +79,7 @@ def create_native_invoice(root: Path, policy: CoinPolicy, rpc: LoopbackRPC) -> d
     return invoice
 
 
-def run(policy: CoinPolicy) -> None:
+def run(policy: CoinPolicy, *, with_sdk: bool = False) -> None:
     require_isolation()
     daemon, cli = ("trianglesd", "triangles-cli") if policy == TRI else ("mazad", "maza-cli")
     port = 19342
@@ -160,6 +161,10 @@ def run(policy: CoinPolicy) -> None:
                 assert rpc("validateaddress", invoice["address"])["ismine"] is True
                 new_addr = rpc("getnewaddress", *args)
                 assert policy.validate_address(new_addr) and new_addr not in addresses
+                if with_sdk:
+                    from tests.native.sdk_smoke import verify_launcher
+
+                    asyncio.run(verify_launcher(root, policy, rpc, password))
             finally:
                 stop(proc)
     sys.stdout.write(
@@ -169,6 +174,6 @@ def run(policy: CoinPolicy) -> None:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in ("TRI", "MAZA"):
-        raise SystemExit("Specify TRI or MAZA")
-    run(TRI if sys.argv[1] == "TRI" else MAZA)
+    if len(sys.argv) < 2 or sys.argv[1] not in ("TRI", "MAZA") or sys.argv[2:] not in ([], ["--with-sdk"]):
+        raise SystemExit("Specify TRI or MAZA, optionally followed by --with-sdk")
+    run(TRI if sys.argv[1] == "TRI" else MAZA, with_sdk="--with-sdk" in sys.argv[2:])
