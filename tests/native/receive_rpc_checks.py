@@ -3,12 +3,20 @@ import base64
 import json
 from collections.abc import Callable
 from decimal import Decimal
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
-from aiohttp.test_utils import make_mocked_request
+from aiohttp.test_utils import TestServer, make_mocked_request
+from bitcart import BTC
 from tri_maza_daemon import NativeReceiveDaemon, NodeError
+
+from daemons.tri_maza_node import InvoiceReservations
+from daemons.tri_maza_policy import MAZA, TRI, CoinPolicy
+from daemons.tri_maza_protocol import PR_UNPAID, ReceiveProtocol
+from tests.test_tri_maza_node import NativeFixture
 
 
 class FakeProtocol:
@@ -82,6 +90,39 @@ async def run(ticker: str) -> None:
     assert (await invoke(msg("validateaddress", ["fixture"])))["result"] is True
 
 
+class TRIClient(BTC):
+    coin_name = "TRI"
+
+
+class MAZAClient(BTC):
+    coin_name = "MAZA"
+
+
+async def sdk_round_trip(policy: CoinPolicy, client_class: type[BTC]) -> None:
+    # Real SDK and authenticated HTTP; daemon responses are deterministic fixtures.
+    with TemporaryDirectory() as directory:
+        node = NativeFixture(policy)
+        node.blocks[1]["tx"] = [node.tx(21, "1", coinbase=True)]
+        node.blocks[2]["tx"] = [node.tx(22, "1", coinbase=True)]
+        protocol = ReceiveProtocol(InvoiceReservations(Path(directory) / "requests.db", policy, node), "native:fixture", 2)
+        password = "p" * 32
+        daemon = NativeReceiveDaemon(protocol, login="lab", password=password, port=5011)
+        async with TestServer(daemon.app, host="127.0.0.1") as server:
+            client = client_class(str(server.make_url("/")), "lab", password, "native:fixture")
+            try:
+                one_atom = Decimal(policy.format_amount(1))
+                invoice = await client.add_request(one_atom, "SDK fixture", expire=0)
+                assert invoice[f"amount_{policy.ticker}"] == one_atom
+                assert invoice["expiration"] == 0 and invoice["status"] == PR_UNPAID
+                assert invoice["URI"] == policy.payment_uri(invoice["address"], 1)
+                assert await client.get_request(invoice["request_id"]) == invoice
+                assert node.calls == 1
+            finally:
+                await client.server.close()
+
+
 if __name__ == "__main__":
     for coin in ("tri", "maza"):
         asyncio.run(run(coin))
+    asyncio.run(sdk_round_trip(TRI, TRIClient))
+    asyncio.run(sdk_round_trip(MAZA, MAZAClient))

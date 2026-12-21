@@ -8,6 +8,7 @@ import asyncio
 from decimal import Decimal
 from inspect import signature
 from json import JSONDecodeError, loads
+from re import fullmatch
 
 from base import BaseDaemon
 from utils import JsonResponse, rpc
@@ -114,7 +115,17 @@ class NativeReceiveDaemon(BaseDaemon):
 
     @rpc(requires_wallet=True)
     def add_request(self, amount, memo="", expiry=3600, force=False, *, wallet, request_id=None):
-        return self.protocol.add_request(amount, memo, expiry, force, wallet=wallet, request_id=request_id)
+        # The Bitcart SDK serializes Decimal using str(), including MAZA's
+        # smallest unit as "1E-8". Interpret only bounded canonical SDK
+        # exponent strings; the receive protocol still checks exact precision.
+        if isinstance(amount, str) and len(amount) <= 32 and fullmatch(r"[0-9]+(?:\.[0-9]+)?E[+-][0-9]{1,2}", amount):
+            decoded = Decimal(amount)
+            if str(decoded) != amount:
+                raise ValueError("Non-canonical SDK amount")
+            amount = decoded
+        return self.protocol.add_request(
+            amount, memo, 0 if expiry is None else expiry, force, wallet=wallet, request_id=request_id
+        )
 
     @rpc(requires_wallet=True)
     def get_request(self, request_id, *, wallet):
