@@ -15,14 +15,14 @@ diff --git a/bitcart/coins/__init__.py b/bitcart/coins/__init__.py
      "GRS": GRS,
 +    "TRI": TRI,
  }
- 
+
  __all__ = list(COINS.keys()) + ["COINS"]
 diff --git a/bitcart/__init__.py b/bitcart/__init__.py
 --- a/bitcart/__init__.py
 +++ b/bitcart/__init__.py
 @@ -1,6 +1,6 @@
  from universalasync import async_to_sync
- 
+
 -from .coins import BCH, BNB, BTC, COINS, ETH, GRS, LTC, MATIC, TRX, XMR, XRG  # noqa: F401
 +from .coins import BCH, BNB, BTC, COINS, ETH, GRS, LTC, MATIC, TRI, TRX, XMR, XRG  # noqa: F401
  from .errors import errors
