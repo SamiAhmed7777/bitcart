@@ -1,8 +1,10 @@
 """Offline unit tests; no daemon, keys, funds or external requests."""
 
 import unittest
+from decimal import Decimal
 from hashlib import sha256
 
+from api.ext.moneyformat import currency_table
 from daemons.tri_maza_policy import MAZA, TRI
 
 
@@ -24,6 +26,13 @@ class InvoicePolicyTests(unittest.TestCase):
         self.assertEqual(MAZA.parse_amount("0.00000001"), 1)
         self.assertEqual(TRI.parse_amount("12.345678"), 12_345_678)
         self.assertEqual(MAZA.parse_amount("12.34567890"), 1_234_567_890)
+
+    def test_bitcart_preserves_atomic_invoice_precision(self) -> None:
+        for policy in (TRI, MAZA):
+            with self.subTest(policy=policy.ticker):
+                amount = policy.format_amount(1)
+                self.assertEqual(currency_table.get_divisibility(policy.ticker), policy.decimals)
+                self.assertEqual(currency_table.format_decimal(policy.ticker.lower(), Decimal(amount)), amount)
 
     def test_exact_roundtrip(self) -> None:
         for policy in (TRI, MAZA):
