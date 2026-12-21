@@ -24,8 +24,13 @@ jobs:
   native-lab:
     name: native-lab
     if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/tri-sdk-prerequisite'
-    runs-on: ubuntu-latest
+    # Match the known-good userspace for this pinned Classic/Boost build.
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
+
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04]
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,9 +52,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential cmake ninja-build libboost-all-dev \
-            libssl-dev libdb++-dev libleveldb-dev libevent-dev zlib1g-dev \
-            librocksdb-dev libsqlite3-dev libsnappy-dev liblz4-dev liblzma-dev \
+            libssl-dev libdb5.3++-dev libleveldb-dev libevent-dev zlib1g-dev \
+            librocksdb-dev libsqlite3-dev libsnappy-dev liblz4-dev liblzma-dev libzstd-dev \
             iproute2 util-linux autoconf automake libtool pkg-config
+          build_probe="$(mktemp -d)"
+          trap 'rm -rf "$build_probe"' EXIT
+          printf '#include <db_cxx.h>\nint main() { Db db(nullptr, 0); }\n' > "$build_probe/db.cpp"
+          c++ "$build_probe/db.cpp" -o "$build_probe/db-check" -ldb_cxx
       - name: Build pinned Classic fixture daemon
         working-directory: reference-isolated-classic
         run: |
