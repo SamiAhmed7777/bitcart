@@ -88,3 +88,17 @@ no trustworthy receipt timestamp is retained.
 ### Lab RPC boundary
 
 The experimental `NativeReceiveDaemon` adapts the receive protocol to Bitcart’s authenticated JSON-RPC router. It binds to loopback only if explicitly started by an embedding lab, has no CLI or default credentials, and exposes no key import or spending methods. The Python test exercises the actual authenticated request handler for both currencies using synthetic protocol responses. This is not a native checkout, SDK registration, Docker deployment, or payment event test.
+
+### Isolated launcher
+
+`PYTHONPATH=.:daemons python -m daemons.tri_maza_lab --config <absolute private JSON file>`
+starts the unregistered receive daemon only as a non-root process in a
+loopback-only Linux lab. Use an owned private directory and file containing
+the explicit coin, native RPC port/user/password, separate adapter listen
+port/login/password, dedicated wallet alias and confirmation count. The JSON
+keys are `coin`, `rpc_port`, `rpc_user`, `rpc_password`, `listen_port`,
+`login`, `password`, `wallet` and `confirmations`. Use disposable
+credentials and a fresh chain directory. The launcher checks the coin's
+genesis before binding to loopback. It does not bypass the normal sync
+check for payments, start the native daemon, or enable events, withdrawals,
+or production use. The launcher and SDK are not registered in stock Bitcart.

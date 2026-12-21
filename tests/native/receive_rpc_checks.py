@@ -12,6 +12,7 @@ from unittest.mock import patch
 from aiohttp.test_utils import TestServer, make_mocked_request
 from bitcart.coins.btc import BTC
 from tri_maza_daemon import NativeReceiveDaemon, NodeError
+from tri_maza_lab import build_daemon, main
 
 from daemons.tri_maza_node import InvoiceReservations
 from daemons.tri_maza_policy import MAZA, TRI, CoinPolicy
@@ -121,7 +122,69 @@ async def sdk_round_trip(policy: CoinPolicy, client_class: type[BTC]) -> None:
                 await client.server.close()
 
 
+def test_entrypoint() -> None:
+    for policy in (TRI, MAZA):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "lab.json"
+            node = NativeFixture(policy)
+            # The configured launcher accepts only genesis, not a funded chain.
+            node.headers = 0
+
+            def rpc(method: str, *args: Any, node: NativeFixture = node) -> Any:
+                if method == "getblockchaininfo":
+                    return {"chain": node.chain, "blocks": 0}
+                return node(method, *args)
+
+            settings = {
+                "coin": policy.ticker,
+                "rpc_port": 19342,
+                "rpc_user": "native",
+                "rpc_password": "n" * 32,
+                "listen_port": 5011,
+                "login": "lab",
+                "password": "p" * 32,
+                "wallet": "native:fixture",
+                "confirmations": 2,
+            }
+            path.write_text(json.dumps(settings), encoding="utf-8")
+            path.chmod(0o600)
+            with patch("tri_maza_lab.LoopbackRPC", return_value=rpc) as transport:
+                daemon = build_daemon(path)
+                assert daemon.HOST == "127.0.0.1" and daemon.PORT == 5011
+                assert daemon.protocol.policy == policy
+                assert (path.parent / f"{policy.ticker.lower()}-requests.sqlite").is_file()
+                transport.assert_called_once_with(19342, "native", "n" * 32, timeout=5)
+                node.chain = "test"
+                try:
+                    build_daemon(path)
+                except NodeError:
+                    pass
+                else:
+                    raise AssertionError("wrong genesis network was allowed")
+                path.chmod(0o644)
+                try:
+                    build_daemon(path)
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError("public lab credentials were allowed")
+
+    with (
+        patch("sys.argv", ["tri_maza_lab", "--config", "/no-such-secret"]),
+        patch("tri_maza_lab.if_nameindex", return_value=[(1, "lo"), (2, "eth0")]),
+        patch("tri_maza_lab.build_daemon") as launcher,
+    ):
+        try:
+            main()
+        except SystemExit as exc:
+            assert exc.code == 2
+        else:
+            raise AssertionError("non-isolated lab startup was allowed")
+        launcher.assert_not_called()
+
+
 if __name__ == "__main__":
+    test_entrypoint()
     for coin in ("tri", "maza"):
         asyncio.run(run(coin))
     asyncio.run(sdk_round_trip(TRI, TRIClient))
