@@ -88,5 +88,16 @@ jobs:
             -v "$PWD:/work:ro" -v "$RUNNER_TEMP/native-sdk:/sdk:ro" \
             -w /work --entrypoint /sdk/runtime/bin/python3.12 "$NATIVE_IMAGE" \
             tests/native/smoke.py "$NATIVE_COIN" --with-sdk
+      - name: Verify MAZA native funded regtest and reorg without Bitcart
+        if: ${{ matrix.coin == 'MAZA' }}
+        env:
+          NATIVE_IMAGE: ${{ matrix.image }}
+        run: |
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            -e PYTHONPATH=/work -e PYTHONDONTWRITEBYTECODE=1 \
+            -v "$PWD:/work:ro" -v "$RUNNER_TEMP/native-sdk:/sdk:ro" \
+            -w /work --entrypoint /sdk/runtime/bin/python3.12 "$NATIVE_IMAGE" \
+            -m tests.native.maza_regtest
       - name: Scope
-        run: echo 'Native genesis and unpaid invoice smoke only. The launcher checks unmodified sync evidence; funded settlement is not tested.'
+        run: echo 'Native unpaid invoice smoke and separate MAZA regtest payment. Funded Bitcart settlement is not tested.'
