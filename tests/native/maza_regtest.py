@@ -50,7 +50,24 @@ def run() -> None:
         with (root / "daemon.log").open("wb") as log:
             proc = subprocess.Popen(
                 [
-                    "mazad",
+                    # Trace only our disposable child; the Docker job still
+                    # drops every capability and uses the default seccomp profile.
+                    "gdb",
+                    "-nx",
+                    "-batch",
+                    "--return-child-result",
+                    "-iex",
+                    "set debuginfod enabled off",
+                    "-ex",
+                    "set disable-randomization off",
+                    "-ex",
+                    "set print frame-arguments none",
+                    "-ex",
+                    "run",
+                    "-ex",
+                    "thread apply all bt 10",
+                    "--args",
+                    "/usr/local/bin/mazad",
                     *common,
                     "-daemon=0",
                     "-printtoconsole=1",
@@ -106,7 +123,12 @@ def run() -> None:
                     sys.stderr.write(output.read(12000).decode(errors="replace").replace(password, "<redacted>"))
                 raise
             finally:
-                stop(proc)
+                if proc.poll() is None:
+                    try:
+                        invoke("stop")
+                        proc.wait(timeout=30)
+                    except (OSError, subprocess.SubprocessError):
+                        stop(proc)
 
 
 if __name__ == "__main__":

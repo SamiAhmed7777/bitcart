@@ -4,7 +4,7 @@ ARG DEBIAN_FRONTEND=noninteractive
 ARG BUILD_JOBS=2
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates git build-essential libtool autotools-dev automake pkg-config \
-    libssl-dev libevent-dev bsdmainutils python3 libboost-all-dev libdb++-dev \
+    libssl-dev libevent-dev bsdmainutils python3 libboost-all-dev libdb++-dev gdb \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 RUN git init && git remote add origin https://github.com/SamiAhmed7777/maza.git && \
