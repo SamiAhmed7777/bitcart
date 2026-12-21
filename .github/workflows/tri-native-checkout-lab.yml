@@ -6,6 +6,8 @@ on:
     paths:
       - ".github/workflows/tri-native-checkout-lab.yml"
       - "tests/native/tri_lab.py"
+      - "tests/native/tri_lab_invoices.py"
+      - "tests/native/test_tri_lab_invoices.py"
       - "tests/native/tri_chain_acceptance.py"
       - "tests/native/test_tri_lab_guard.py"
 
@@ -47,7 +49,7 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - name: Verify the fixture chain identity guard
-        run: python -m unittest tests.native.test_tri_lab_guard
+        run: python -m unittest tests.native.test_tri_lab_guard tests.native.test_tri_lab_invoices
       - name: Install Classic build dependencies
         run: |
           sudo apt-get update
