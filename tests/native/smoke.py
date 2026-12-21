@@ -3,7 +3,7 @@
 Creates an ephemeral, private data directory. No mining, transactions,
 existing wallets, external peers, or production keys are used. It verifies
 authenticated RPC, chain identity, decoded genesis and address ownership,
-and restart persistence; it does not verify funded settlement.
+and unpaid request persistence; it does not verify funded settlement.
 """
 
 import secrets
@@ -14,9 +14,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from daemons.tri_maza_evidence import GENESIS
-from daemons.tri_maza_node import LoopbackRPC, NodeError
+from daemons.tri_maza_evidence import GENESIS, EvidenceError
+from daemons.tri_maza_node import InvoiceReservations, LoopbackRPC, NodeError
 from daemons.tri_maza_policy import MAZA, TRI, CoinPolicy
+from daemons.tri_maza_protocol import PR_UNPAID, ReceiveProtocol
 
 
 def require_isolation() -> None:
@@ -34,6 +35,47 @@ def stop(proc: subprocess.Popen[bytes]) -> None:
             proc.kill()
             proc.wait()
             raise RuntimeError("Native daemon did not shut down cleanly") from exc
+
+
+def native_invoice_fixture(root: Path, policy: CoinPolicy, rpc: LoopbackRPC) -> ReceiveProtocol:
+    require_isolation()
+
+    def genesis_rpc(method: str, *args: Any) -> Any:
+        result = rpc(method, *args)
+        if method == "getblockchaininfo":
+            # Only the sync flag is synthetic. The chain, genesis, actual tip,
+            # native address allocation and ownership all come from the node.
+            if (
+                result["chain"] != "main"
+                or result["blocks"] != 0
+                or result["headers"] != 0
+                or result["bestblockhash"] != GENESIS[policy.ticker]
+            ):
+                raise RuntimeError("Invoice fixture must stay at isolated genesis")
+            return {**result, "initialblockdownload": False}
+        return result
+
+    return ReceiveProtocol(InvoiceReservations(root / "invoice.db", policy, genesis_rpc), "native:smoke", 2)
+
+
+def create_native_invoice(root: Path, policy: CoinPolicy, rpc: LoopbackRPC) -> dict[str, Any]:
+    # If the pinned node reports initial download, the real policy
+    # must refuse the invoice without allocating a destination.
+    if rpc("getblockchaininfo").get("initialblockdownload", False) is not False:
+        raw = InvoiceReservations(root / "raw.db", policy, rpc)
+        try:
+            raw.reserve("req-ibd", "1", 2)
+        except EvidenceError as exc:
+            assert str(exc) == "Node reports incomplete synchronization"
+        else:
+            raise AssertionError("Unsynchronized node reserved a payment address")
+    amount = policy.format_amount(1)
+    protocol = native_invoice_fixture(root, policy, rpc)
+    invoice = protocol.add_request(amount, "isolated invoice", 3600, wallet="native:smoke", request_id="req-native")
+    assert invoice["status"] == PR_UNPAID and invoice["tx_hashes"] == []
+    assert invoice[f"amount_{policy.ticker}"] == amount
+    assert invoice["URI"] == policy.payment_uri(invoice["address"], 1)
+    return invoice
 
 
 def run(policy: CoinPolicy) -> None:
@@ -95,7 +137,9 @@ def run(policy: CoinPolicy) -> None:
                 args = () if policy == TRI else ("", "legacy")
                 addresses = [rpc("getnewaddress", *args) for _ in range(2)]
                 assert len(set(addresses)) == 2
-                for addr in addresses:
+                invoice = create_native_invoice(root, policy, rpc)
+                assert invoice["address"] not in addresses
+                for addr in [*addresses, invoice["address"]]:
                     assert policy.validate_address(addr)
                     assert rpc("validateaddress", addr)["ismine"] is True
             finally:
@@ -105,11 +149,23 @@ def run(policy: CoinPolicy) -> None:
                 verify_genesis(proc)
                 for addr in addresses:
                     assert rpc("validateaddress", addr)["ismine"] is True
+                reopened = native_invoice_fixture(root, policy, rpc)
+                assert reopened.get_request("req-native", wallet="native:smoke") == invoice
+                assert (
+                    reopened.add_request(
+                        policy.format_amount(1), "isolated invoice", 3600, wallet="native:smoke", request_id="req-native"
+                    )
+                    == invoice
+                )
+                assert rpc("validateaddress", invoice["address"])["ismine"] is True
                 new_addr = rpc("getnewaddress", *args)
                 assert policy.validate_address(new_addr) and new_addr not in addresses
             finally:
                 stop(proc)
-    sys.stdout.write(f"PASS: {policy.ticker} isolated genesis, RPC, address allocation and restart; no settlement tested\n")
+    sys.stdout.write(
+        f"PASS: {policy.ticker} isolated genesis, RPC, address allocation and unpaid invoice restart; "
+        "fixture sync flag, no settlement tested\n"
+    )
 
 
 if __name__ == "__main__":

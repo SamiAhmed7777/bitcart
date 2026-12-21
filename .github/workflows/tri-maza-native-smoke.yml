@@ -8,6 +8,12 @@ on:
       - "tests/test_tri_maza_*.py"
       - "tests/native/**"
       - ".github/workflows/tri-maza-native-smoke.yml"
+  pull_request:
+    branches: [master]
+    paths:
+      - "daemons/tri_maza*.py"
+      - "tests/native/**"
+      - ".github/workflows/tri-maza-native-smoke.yml"
   workflow_dispatch:
 
 concurrency:
@@ -24,6 +30,7 @@ defaults:
 jobs:
   native-smoke:
     name: native-smoke
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/tri-maza')
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -47,7 +54,7 @@ jobs:
           NATIVE_DOCKERFILE: ${{ matrix.dockerfile }}
           NATIVE_IMAGE: ${{ matrix.image }}
         run: docker build --build-arg BUILD_JOBS=2 -f "$NATIVE_DOCKERFILE" -t "$NATIVE_IMAGE" tests/native
-      - name: Verify genesis, real native RPC, wallet allocation and restart in isolated container
+      - name: Verify genesis, real native RPC, unpaid invoice and restart in isolated container
         env:
           NATIVE_IMAGE: ${{ matrix.image }}
           NATIVE_COIN: ${{ matrix.coin }}
@@ -58,4 +65,4 @@ jobs:
             -v "$PWD:/work:ro" -w /work --entrypoint python3 "$NATIVE_IMAGE" \
             tests/native/smoke.py "$NATIVE_COIN"
       - name: Scope
-        run: echo 'Native genesis smoke only; funded invoice lifecycle is not tested.'
+        run: echo 'Native genesis and unpaid invoice smoke only; sync flag is a fixture and settlement is not tested.'
