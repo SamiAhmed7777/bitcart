@@ -170,6 +170,7 @@ known_first_party = [
     "jsonrpc",
     "logger",
     "storage",
+    "tri_maza_daemon",
     "utils",
 ]
 extend_exclude = ["backups", "scripts"]
