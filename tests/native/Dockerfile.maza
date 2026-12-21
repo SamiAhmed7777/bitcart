@@ -34,6 +34,17 @@ COPY blake2s_check.py /tmp/blake2s_check.py
 RUN cc -shared -fPIC -O2 src/crypto/minotaurx/blake2s-ref.c -o /tmp/libblake2s-fixture.so && \
     python3 /tmp/blake2s_check.py /tmp/libblake2s-fixture.so && \
     rm /tmp/libblake2s-fixture.so /tmp/blake2s_check.py
+# The pinned disposable regtest has two stale literals from an older genesis.
+# Its existing block-hash assertion agrees with the current header. The
+# transaction/reward is identical on main, test and regtest; use the same known
+# Merkle root. Change only the regtest expectations, not block creation or checks.
+RUN test "$(grep -Fc 'e0028eb9648db56b1ac77cf090b99048a8007e2bb64b68f092c03c7f56a662c7' src/chainparams.cpp)" = 1 && \
+    test "$(grep -Fc '000008ca1832a4baf228eb1553c03d3a2c8e02399550dd6ea8d65cec3ef23d2e' src/chainparams.cpp)" = 1 && \
+    test "$(grep -Fc '62d496378e5834989dd9594cfc168dbb76f84a39bbda18286cddc7d1d1589f4f' src/chainparams.cpp)" = 2 && \
+    sed -i '/^class CRegTestParams/,/^};/s/e0028eb9648db56b1ac77cf090b99048a8007e2bb64b68f092c03c7f56a662c7/62d496378e5834989dd9594cfc168dbb76f84a39bbda18286cddc7d1d1589f4f/; /^class CRegTestParams/,/^};/s/000008ca1832a4baf228eb1553c03d3a2c8e02399550dd6ea8d65cec3ef23d2e/57939ce0a96bf42965fee5956528a456d0edfb879b8bd699bcbb4786d27b979d/' src/chainparams.cpp && \
+    test "$(grep -Fc '62d496378e5834989dd9594cfc168dbb76f84a39bbda18286cddc7d1d1589f4f' src/chainparams.cpp)" = 3 && \
+    test "$(grep -Fc '57939ce0a96bf42965fee5956528a456d0edfb879b8bd699bcbb4786d27b979d' src/chainparams.cpp)" = 2 && \
+    git diff --check -- src/chainparams.cpp
 RUN ./autogen.sh && ./configure --without-gui --with-incompatible-bdb --disable-tests --disable-bench --without-miniupnpc && \
     make -j"$BUILD_JOBS" && install -m 0755 src/mazad src/maza-cli /usr/local/bin/
 RUN groupadd -g 10001 lab && useradd -u 10001 -g 10001 -M lab
