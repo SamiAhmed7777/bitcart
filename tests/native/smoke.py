@@ -62,7 +62,7 @@ def native_invoice_fixture(root: Path, policy: CoinPolicy, rpc: LoopbackRPC) -> 
 def create_native_invoice(root: Path, policy: CoinPolicy, rpc: LoopbackRPC) -> dict[str, Any]:
     # If the pinned node reports initial download, the real policy
     # must refuse the invoice without allocating a destination.
-    if rpc("getblockchaininfo").get("initialblockdownload", False) is not False:
+    if rpc("getblockchaininfo").get("initialblockdownload", False if policy == TRI else None) is not False:
         raw = InvoiceReservations(root / "raw.db", policy, rpc)
         try:
             raw.reserve("req-ibd", "1", 2)

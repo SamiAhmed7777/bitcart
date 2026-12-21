@@ -99,7 +99,10 @@ class FullNodeEvidence:
         info = self.rpc("getblockchaininfo")
         if info["chain"] != "main" or self.rpc("getblockhash", 0) != GENESIS[self.policy.ticker]:
             raise EvidenceError("Wrong network or genesis")
-        if info.get("initialblockdownload", False) is not False or info.get("headers") != info["blocks"]:
+        # The pinned MAZA RPC always supplies an explicit boolean. A missing
+        # field is not evidence of freshness. Classic TRI's RPC omits it.
+        ibd = info.get("initialblockdownload", False if self.policy == TRI else None)
+        if ibd is not False or info.get("headers") != info["blocks"]:
             raise EvidenceError("Node reports incomplete synchronization")
         height = _nonnegative_int(info["blocks"])
         tip = _hash(info["bestblockhash"])

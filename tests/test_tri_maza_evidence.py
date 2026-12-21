@@ -47,7 +47,10 @@ class Node:
         if method == "getblockchaininfo":
             self.tip_reads += 1
             tip = h(99) if self.change_tip and self.tip_reads > 1 else self.blocks[2]["hash"]
-            return {"chain": self.chain, "blocks": 2, "headers": self.headers, "bestblockhash": tip}
+            info = {"chain": self.chain, "blocks": 2, "headers": self.headers, "bestblockhash": tip}
+            if self.policy == MAZA:
+                info["initialblockdownload"] = False
+            return info
         if method == "getblockhash":
             return self.genesis if args[0] == 0 else self.blocks[args[0]]["hash"]
         if method == "getblock":
@@ -98,6 +101,22 @@ class NodeEvidenceTests(unittest.TestCase):
         n.change_tip = True
         with self.assertRaises(EvidenceError):
             self.scan(MAZA, n)
+
+    def test_maza_requires_explicit_false_sync_flag(self) -> None:
+        node = Node(MAZA)
+
+        def altered_rpc(method: str, *args: Any) -> Any:
+            response = node(method, *args)
+            if method == "getblockchaininfo":
+                response.pop("initialblockdownload")
+                response.update(replacement)
+            return response
+
+        for replacement in ({}, {"initialblockdownload": None}, {"initialblockdownload": 0}, {"initialblockdownload": True}):
+            with self.subTest(replacement=replacement), self.assertRaisesRegex(EvidenceError, "incomplete synchronization"):
+                self.scan(MAZA, altered_rpc)
+        self.assertTrue(self.scan(MAZA, node, conf=1).meets_confirmation_threshold)
+        self.assertTrue(self.scan(TRI, Node(TRI), conf=1).meets_confirmation_threshold)
 
     def test_no_double_counting(self) -> None:
         n = Node(TRI)

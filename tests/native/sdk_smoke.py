@@ -89,7 +89,7 @@ async def verify_launcher(root: Path, policy: CoinPolicy, rpc: LoopbackRPC, rpc_
         # This path does NOT alter sync reports; a stock native IBD must refuse a request.
         info = rpc("getblockchaininfo")
         create = client.add_request(one_atom, "Native SDK smoke", expire=0)
-        if info.get("initialblockdownload", False) is not False:
+        if info.get("initialblockdownload", False if policy == TRI else None) is not False:
             try:
                 await asyncio.wait_for(create, timeout=10)
             except UnknownError as exc:
