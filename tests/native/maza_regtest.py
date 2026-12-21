@@ -53,6 +53,7 @@ def run() -> None:
                     "mazad",
                     *common,
                     "-daemon=0",
+                    "-printtoconsole=1",
                     "-server=1",
                     "-rpcbind=127.0.0.1",
                     "-listen=0",
@@ -68,8 +69,8 @@ def run() -> None:
             )
             try:
                 for _ in range(90):
-                    if proc.poll() is not None:
-                        raise RuntimeError("MAZA regtest exited before startup")
+                    if (exit_code := proc.poll()) is not None:
+                        raise RuntimeError(f"MAZA regtest exited before startup (status {exit_code})")
                     try:
                         info = inspect_chain()
                         break
@@ -99,7 +100,10 @@ def run() -> None:
                 assert inspect_chain()["blocks"] == 102
                 sys.stdout.write("PASS: MAZA disposable regtest payment, active-chain invalidation and reconfirmation\n")
             except Exception:
-                sys.stderr.write((root / "daemon.log").read_text(errors="replace")[-12000:])
+                # Keep diagnostics useful even if the node exits before RPC starts.
+                with (root / "daemon.log").open("rb") as output:
+                    output.seek(max(0, output.seek(0, os.SEEK_END) - 12000))
+                    sys.stderr.write(output.read(12000).decode(errors="replace").replace(password, "<redacted>"))
                 raise
             finally:
                 stop(proc)
