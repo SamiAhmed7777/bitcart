@@ -1,0 +1,72 @@
+name: TRI Native Checkout Lab
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - ".github/workflows/tri-native-checkout-lab.yml"
+      - "tests/native/tri_lab.py"
+      - "tests/native/tri_chain_acceptance.py"
+      - "tests/native/test_tri_lab_guard.py"
+
+concurrency:
+  group: ${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  native-lab:
+    name: native-lab
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/tri-sdk-prerequisite'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: SamiAhmed7777/triangles_v5
+          ref: 90cf3e1bb75fc5a2494ca450d3abf0de4e0a4c7a
+          path: reference-isolated-classic
+          submodules: recursive
+          persist-credentials: false
+      - name: Verify the fixture chain identity guard
+        run: python -m unittest tests.native.test_tri_lab_guard
+      - name: Install Classic build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build libboost-all-dev \
+            libssl-dev libdb++-dev libleveldb-dev libevent-dev zlib1g-dev \
+            librocksdb-dev libsqlite3-dev libsnappy-dev liblz4-dev liblzma-dev \
+            iproute2 util-linux autoconf automake libtool pkg-config
+      - name: Build pinned Classic fixture daemon
+        working-directory: reference-isolated-classic
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 90cf3e1bb75fc5a2494ca450d3abf0de4e0a4c7a
+          LIBEVENT_DIR=/usr OPENSSL_DIR=/usr ZLIB_DIR=/usr bash src/tor/build-libtor.sh
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_QT=OFF \
+            -DBUILD_DAEMON=ON -DBUILD_CLI=ON -DBUILD_TESTS=OFF -DUSE_UPNP=OFF \
+            -DENABLE_ISOLATED_TESTNET=ON
+          cmake --build build --parallel 2
+          test -x build/bin/trianglesd
+      - name: Verify disposable native funding, restart and reorg
+        run: |
+          set -euo pipefail
+          sudo unshare --net -- bash -ceu '
+            ip link set lo up
+            test "$(ip -o link show | wc -l)" -eq 1
+            cd "$1"
+            exec runuser -u "$2" -- env TRI_LAB_DAEMON="$3" "$4" -m tests.native.tri_chain_acceptance
+          ' _ "$PWD" "$(id -un)" "$PWD/reference-isolated-classic/build/bin/trianglesd" "$(command -v python)"
