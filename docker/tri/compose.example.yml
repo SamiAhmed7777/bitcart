@@ -7,6 +7,14 @@ services:
     profiles: [tri]
     networks: [bitcart-private]
     expose: ["5012"]
+    user: "10002:10002"
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      TRI_NODE_CONFIG_FILE: /run/secrets/tri-node-config
+    secrets: [tri-node-config]
     volumes:
       - tri-node-data:/data
     restart: "no"
@@ -44,6 +52,8 @@ volumes:
   tri-node-data:
   tri-receipts:
 secrets:
+  tri-node-config:
+    file: ${TRI_NODE_CONFIG_FILE:?}
   tri-login:
     file: ${TRI_LOGIN_FILE:?}
   tri-password:

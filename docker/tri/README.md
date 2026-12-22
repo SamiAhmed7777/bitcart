@@ -56,3 +56,37 @@ freshness are also checked. These are local readiness safeguards, not a
 proof against a coordinated eclipse or a substitute for independently
 verified mainnet synchronization. Classic v6.2.6.8 does not expose the
 required fields; a reviewed successor is needed before production use.
+
+
+## Source-pinned node candidate
+
+`Dockerfile.node` builds the ordinary (non-fixture) Classic daemon from the
+exact review commit `96ae2a8078f739b6991d2f0b7f27de81f127647a` on
+SamiAhmed7777/triangles_v5 PR #59. CI checks the source SHA and the recursive
+submodule checkout, builds amd64 with embedded Tor and
+`ENABLE_ISOLATED_TESTNET=OFF`, and records the binary checksums and image
+revision. The Ubuntu base image is digest-pinned; apt dependencies are
+resolved at build time, so byte-for-byte reproducibility is not claimed.
+
+The node starts nonroot (10002:10002), with the native RPC bound to
+loopback. It requires a mounted `TRI_NODE_CONFIG_FILE` secret consisting only
+of one `rpcuser`, `rpcpassword` (at least 32 safe ASCII characters) and
+`rpcport` entry, with optional blank lines and comments. Other settings and
+extra command-line flags are rejected. The production launcher explicitly
+disables mining, staking, force staking, snapshot bootstrap, inbound P2P,
+and secure messaging, and keeps the native Tor transport enabled. No node
+image is published; the fork's source-pinned candidate is not a Classic
+release or a production deployment.
+
+Classic has no wallet-disabled startup mode. The offline review runs only
+with a fresh disposable volume and Docker **network none**, no published
+ports, a read-only root filesystem, and all capabilities dropped. It
+uses Classic's diagnostic recovery flags only in that disconnected
+namespace (Tor cannot bootstrap without connectivity); the ordinary
+launcher never accepts those flags. The empty wallet created internally is
+not used for address allocation, funding or spending. The real native RPC
+and the packaged receive adapter must identify the mainnet genesis, report
+IBD and force-staking status, and reject the disconnected chain. This is
+not evidence of connected Tor operation, mainnet synchronization, or
+production readiness. Connected sync requires independent evidence, a
+disposable empty data directory, and the ordinary Tor-native launcher.
