@@ -44,9 +44,7 @@ class NativeNode:
     def _rpc(self, method: str, *params: object) -> Any:
         if method not in _METHODS:
             raise NativeError("Unsupported native RPC")
-        if self.network == "isolated" and {
-            name for _, name in socket.if_nameindex()
-        } != {"lo"}:
+        if self.network == "isolated" and {name for _, name in socket.if_nameindex()} != {"lo"}:
             raise NativeError("Isolated network must have loopback only")
         request_id = secrets.token_hex(16)
         body = json.dumps(
@@ -97,11 +95,7 @@ class NativeNode:
                 raise NativeError("Not a disposable isolated TRI chain")
             return
         chain = self._rpc("getblockchaininfo")
-        if (
-            info.get("testnet") is not False
-            or type(info.get("connections")) is not int
-            or info["connections"] < 1
-        ):
+        if info.get("testnet") is not False or type(info.get("connections")) is not int or info["connections"] < 1:
             raise NativeError("Mainnet requires a connected node")
         if (
             not isinstance(chain, dict)
@@ -133,18 +127,12 @@ class NativeNode:
             and 0 <= now - peer["lastrecv"] <= 600
         ]
         if not heights or max(heights) > chain["blocks"] + 5:
-            raise NativeError(
-                "Missing fresh outbound peers or active chain behind peer"
-            )
+            raise NativeError("Missing fresh outbound peers or active chain behind peer")
         tip = self._rpc("getblockhash", chain["blocks"])
         if tip != chain.get("bestblockhash"):
             raise NativeError("Inconsistent chain tip")
         block = self._rpc("getblock", tip)
-        if (
-            not isinstance(block, dict)
-            or type(block.get("time")) is not int
-            or abs(time.time() - block["time"]) > 7200
-        ):
+        if not isinstance(block, dict) or type(block.get("time")) is not int or abs(time.time() - block["time"]) > 7200:
             raise NativeError("Stale or implausible mainnet tip")
 
     def read(self, method: str, *params: object) -> Any:

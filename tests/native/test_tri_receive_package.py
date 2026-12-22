@@ -72,9 +72,7 @@ class Chain:
         raise AssertionError(method)
 
 
-def test_receipt_cache_restart_reorg_and_catchup(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_receipt_cache_restart_reorg_and_catchup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     chain = Chain(tmp_path)
     book = NativeInvoices(chain, "native:fixture", 111)
     inv = book.add("1")["request_id"]
@@ -148,18 +146,10 @@ def test_receive_rpc_auth_spending_and_events(tmp_path: Path) -> None:
                     ) as response:
                         return await response.json()
 
-                assert (await rpc("payto", {"xpub": "native:fixture"}))["error"][
-                    "code"
-                ] == -32601
-                assert (await rpc("broadcast", {"xpub": "native:fixture"}))["error"][
-                    "code"
-                ] == -32601
-                assert (await rpc("get_request", {"xpub": "native:other"}))["error"][
-                    "code"
-                ] == -32000
-                created = (
-                    await rpc("add_request", {"xpub": "native:fixture", "amount": "1"})
-                )["result"]
+                assert (await rpc("payto", {"xpub": "native:fixture"}))["error"]["code"] == -32601
+                assert (await rpc("broadcast", {"xpub": "native:fixture"}))["error"]["code"] == -32601
+                assert (await rpc("get_request", {"xpub": "native:other"}))["error"]["code"] == -32000
+                created = (await rpc("add_request", {"xpub": "native:fixture", "amount": "1"}))["result"]
                 assert created["amount_TRI"] == "1.000000"
                 async with session.ws_connect(url + "/ws", headers=headers) as ws:
                     await ws.receive_json(timeout=5)
@@ -194,9 +184,7 @@ def test_receive_rpc_auth_spending_and_events(tmp_path: Path) -> None:
         ("wrong_chain", "Wrong native chain"),
     ],
 )
-def test_mainnet_sync_gate(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str, error: str | None
-) -> None:
+def test_mainnet_sync_gate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str, error: str | None) -> None:
     import time
 
     now = int(time.time())
@@ -214,36 +202,30 @@ def test_mainnet_sync_gate(
     peers = [peer]
     block = {"time": now}
     genesis = GENESIS
-    if change == "missing_ibd":
-        chain.pop("initialblockdownload")
-    elif change == "ibd":
-        chain["initialblockdownload"] = True
-    elif change == "missing_forcestaking":
-        chain.pop("forcestaking")
-    elif change == "forcestaking":
-        chain["forcestaking"] = True
-    elif change == "no_peers":
-        peers.clear()
-    elif change == "inbound_only":
-        peer["inbound"] = True
-    elif change == "stale_peer":
-        peer["lastrecv"] = now - 601
-    elif change == "ahead_peer":
-        peer["startingheight"] = 106
-    elif change == "stale_tip":
-        block["time"] = now - 7201
-    elif change == "wrong_chain":
-        genesis = "b" * 64
+    responses = {"getinfo": info, "getblockchaininfo": chain, "getpeerinfo": peers, "getblock": block, "genesis": genesis}
+    changes = {
+        "missing_ibd": (chain, "initialblockdownload", None),
+        "ibd": (chain, "initialblockdownload", True),
+        "missing_forcestaking": (chain, "forcestaking", None),
+        "forcestaking": (chain, "forcestaking", True),
+        "no_peers": (responses, "getpeerinfo", []),
+        "inbound_only": (peer, "inbound", True),
+        "stale_peer": (peer, "lastrecv", now - 601),
+        "ahead_peer": (peer, "startingheight", 106),
+        "stale_tip": (block, "time", now - 7201),
+        "wrong_chain": (responses, "genesis", "b" * 64),
+    }
+    if change != "none":
+        target, key, value = changes[change]
+        if value is None:
+            target.pop(key)
+        else:
+            target[key] = value
 
     def rpc(method: str, *params: object) -> Any:
         if method == "getblockhash":
-            return genesis if params == (0,) else tip
-        return {
-            "getinfo": info,
-            "getblockchaininfo": chain,
-            "getpeerinfo": peers,
-            "getblock": block,
-        }[method]
+            return responses["genesis"] if params == (0,) else tip
+        return responses[method]
 
     node = NativeNode(tmp_path, "mainnet", 12345, "fixture", "x" * 32)
     monkeypatch.setattr(node, "_rpc", rpc)
