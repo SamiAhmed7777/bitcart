@@ -9,7 +9,8 @@ from contextlib import closing, suppress
 from decimal import Decimal
 from typing import Any
 
-from aiohttp import BasicAuth, web
+from aiohttp import web
+from aiohttp.helpers import basic_auth
 
 from tests.native.tri_lab import LabError, require_isolated_namespace
 from tests.native.tri_lab_invoices import LabInvoices
@@ -183,7 +184,7 @@ def create_app(invoices: LabInvoices, login: str, password: str) -> web.Applicat
     if not login.isascii() or not login.isalnum() or len(password) < 32 or not password.isascii() or not password.isalnum():
         raise ValueError("Explicit disposable-only credentials required")
     app = web.Application(middlewares=[guard], client_max_size=32 * 1024)
-    app[_AUTH] = BasicAuth(login, password).encode().encode()
+    app[_AUTH] = basic_auth(login, password).encode()
     app[_LEDGER] = invoices
     app[_WS_CLIENTS] = set()
     app[WS_READY] = asyncio.Event()
