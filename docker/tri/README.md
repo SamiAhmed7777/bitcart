@@ -93,3 +93,17 @@ IBD and force-staking status, and reject the disconnected chain. This is
 not evidence of connected Tor operation, mainnet synchronization, or
 production readiness. Connected sync requires independent evidence, a
 disposable empty data directory, and the ordinary Tor-native launcher.
+
+### Connected disposable mainnet review
+
+A fork-only bounded workflow builds the same pinned ordinary Classic node
+and adapter, starts two independent anonymous datadirs using the actual
+production launcher and private bridge networks, and observes native
+read-only RPC. No host ports, no address allocation, no wallet imports, no
+funding, no staking or mining; Classic creates its own empty disposable
+wallet and both volumes are destroyed. The workflow checks the native staking
+state, chain identity, actual validated common block and independently
+observed outbound peers. A fresh full-height agreement and packaged adapter
+preflight on both nodes are required to pass. A prefix by itself is not a
+full sync proof; the 90-minute bound can expose peer or runner limitations.
+This does not change consensus or establish official support.
