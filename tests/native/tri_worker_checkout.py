@@ -108,7 +108,13 @@ def settings(tmp_path_factory: pytest.TempPathFactory, renderer_socket: str, tri
     # processing. Seed a bounded empty test schema so the loopback-only namespace
     # never attempts the marketplace URL.
     (datadir / "plugins_schema.json").write_text(
-        json.dumps({"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": constants.PLUGINS_SCHEMA_URL, "type": "object"}),
+        json.dumps(
+            {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "$id": constants.PLUGINS_SCHEMA_URL,
+                "type": "object",
+            }
+        ),
         encoding="utf-8",
     )
     os.environ.update(
