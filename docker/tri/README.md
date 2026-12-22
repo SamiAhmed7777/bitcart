@@ -57,7 +57,6 @@ proof against a coordinated eclipse or a substitute for independently
 verified mainnet synchronization. Classic v6.2.6.8 does not expose the
 required fields; a reviewed successor is needed before production use.
 
-
 ## Source-pinned node candidate
 
 `Dockerfile.node` builds the ordinary (non-fixture) Classic daemon from the
