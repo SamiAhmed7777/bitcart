@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import secrets
 import signal
@@ -18,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from aiohttp import web
 
+from api import constants
 from api.settings import Settings
 from tests.helper import create_store
 from tests.native.tri_lab import TriLab, require_isolated_namespace
@@ -101,6 +103,14 @@ async def renderer_socket(anyio_backend: tuple[str, dict[str, Any]]) -> AsyncIte
 
 @pytest.fixture(scope="session")
 def settings(tmp_path_factory: pytest.TempPathFactory, renderer_socket: str, tri_funded_lab: CheckoutLab) -> Settings:
+    datadir = tmp_path_factory.mktemp("tri-data")
+    # The production worker loads its cached plugin schema before starting coin
+    # processing. Seed a bounded empty test schema so the loopback-only namespace
+    # never attempts the marketplace URL.
+    (datadir / "plugins_schema.json").write_text(
+        json.dumps({"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": constants.PLUGINS_SCHEMA_URL, "type": "object"}),
+        encoding="utf-8",
+    )
     os.environ.update(
         BITCART_ENV="testing",
         BITCART_CRYPTOS="tri",
@@ -110,7 +120,7 @@ def settings(tmp_path_factory: pytest.TempPathFactory, renderer_socket: str, tri
         TRI_PASSWORD=tri_funded_lab.password,
         TRI_NETWORK="testnet",
         TRI_LIGHTNING="false",
-        BITCART_DATADIR=str(tmp_path_factory.mktemp("tri-data")),
+        BITCART_DATADIR=str(datadir),
         RENDERER_SOCKET=renderer_socket,
         RENDERER_TIMEOUT="5",
     )
