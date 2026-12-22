@@ -58,7 +58,7 @@ def parse(body: dict[str, Any]) -> tuple[object, object, list[Any], dict[str, An
 def recommended_fee(args: list[Any], kwargs: dict[str, Any]) -> None:
     if len(args) != 1 or kwargs:
         raise ValueError
-    return None
+    return
 
 
 def native_balance(invoices: LabInvoices, args: list[Any], kwargs: dict[str, Any]) -> dict[str, str]:
