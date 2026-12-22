@@ -5,13 +5,22 @@ set -euo pipefail
 review_dir=$(mktemp -d)
 node_id=""
 cleanup() {
+    status=$?
     if [[ -n "$node_id" ]]; then
+        if [[ "$status" -ne 0 ]]; then
+            docker inspect --format 'Classic state={{.State.Status}} exit={{.State.ExitCode}}' "$node_id" >&2 || true
+            # Only error diagnostics; do not print full startup logs or wallet data.
+            docker logs --tail 200 "$node_id" 2>&1 |
+                grep -Ei 'error|failed|fatal|assert|denied|read-only|exception|cannot|could not' |
+                sed -E 's/[a-f0-9]{32,}/[redacted]/g' | tail -n 30 >&2 || true
+        fi
         docker rm -f -v "$node_id" >/dev/null || true
     fi
     rm -f "$review_dir/node.conf" "$review_dir/native-login" "$review_dir/native-password" "$review_dir/unsafe.conf"
     rmdir "$review_dir"
 }
 trap cleanup EXIT
+trap 'echo "TRI offline review failed at line $LINENO" >&2' ERR
 umask 077
 password=$(openssl rand -hex 32)
 printf '%s\n' review > "$review_dir/native-login"
@@ -58,7 +67,10 @@ for _ in $(seq 1 120); do
         ready=true
         break
     fi
-    test "$(docker inspect --format '{{.State.Running}}' "$node_id")" = true
+    if [[ "$(docker inspect --format '{{.State.Running}}' "$node_id")" != true ]]; then
+        echo 'Classic exited before RPC readiness' >&2
+        exit 1
+    fi
     sleep 1
 done
 if [[ "$ready" != true ]]; then

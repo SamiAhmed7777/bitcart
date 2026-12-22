@@ -6,7 +6,7 @@ FROM ${UBUNTU_IMAGE} AS build
 ARG TARGETARCH
 ARG SOURCE_DATE_EPOCH
 RUN test "${TARGETARCH}" = amd64 && test -n "${SOURCE_DATE_EPOCH}"
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     build-essential cmake ninja-build git ca-certificates autoconf automake libtool pkg-config \
     libboost-all-dev libssl-dev libdb5.3++-dev libleveldb-dev libevent-dev zlib1g-dev \
     librocksdb-dev libsqlite3-dev libsnappy-dev liblz4-dev liblzma-dev libzstd-dev \
@@ -34,7 +34,7 @@ RUN mkdir -p /out/bin /out/lib \
 FROM ${UBUNTU_IMAGE} AS node
 LABEL org.opencontainers.image.source="https://github.com/SamiAhmed7777/triangles_v5" \
       org.opencontainers.image.revision="96ae2a8078f739b6991d2f0b7f27de81f127647a"
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10002 tri \
     && useradd --uid 10002 --gid 10002 --no-create-home --home-dir /data tri \
