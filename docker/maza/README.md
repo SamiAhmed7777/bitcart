@@ -54,3 +54,18 @@ MAZA branch. It builds the pinned disposable native fixture and the
 packaged adapter, validates a network-none container, then installs the
 candidate wheel and exercises the actual Bitcart API/worker with the
 same native RPC and ledger in a loopback-only namespace.
+
+### Bounded connected mainnet review
+
+A separate fork-only push workflow builds the same pinned released node and
+starts two fresh disposable, wallet-disabled, block-only nodes with their own
+anonymous volumes, private bridge networks, no inbound P2P, no published
+ports and separate dummy RPC credentials. No existing wallet or data is
+mounted. The only native calls are read-only observations. This check needs
+two distinct outbound peer endpoints and two locally validated chains that
+agree at a common height of at least 100, not merely header or peer counts.
+It stops after ten minutes if the proof cannot be obtained and cleans up
+both nodes and networks. A successful prefix check does not establish full
+mainnet synchronization, contemporary Hive/MinotaurX validation, independent
+external chain authority, or official support. Full synchronization requires
+fresh matching tips past the actual activation points and further review.
