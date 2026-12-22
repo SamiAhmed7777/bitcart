@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master
+      - integration/maza-sdk-prerequisite
   pull_request:
 
 concurrency:
