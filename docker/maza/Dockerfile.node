@@ -11,9 +11,17 @@ ADD --checksum=sha256:961fdf6a611e940044bdecceedf9db445a9e1c8167750b5d23bf0f6536
 RUN mkdir /out \
     && tar -xzf /tmp/maza.tar.gz -C /tmp \
     && install -m 0755 /tmp/maza-0.16.4/bin/mazad /out/mazad \
-    && install -m 0755 /tmp/maza-0.16.4/bin/maza-cli /out/maza-cli
+    && install -m 0755 /tmp/maza-0.16.4/bin/maza-cli /out/maza-cli \
+    && install -m 0755 /tmp/maza-0.16.4/bin/test_maza /out/test_maza
 
-FROM ${UBUNTU_IMAGE}
+FROM ${UBUNTU_IMAGE} AS validation
+RUN groupadd --gid 10002 maza \
+    && useradd --uid 10002 --gid 10002 --no-create-home --home-dir /tmp maza
+COPY --from=release /out/test_maza /usr/local/bin/test_maza
+USER 10002:10002
+ENTRYPOINT ["/usr/local/bin/test_maza"]
+
+FROM ${UBUNTU_IMAGE} AS node
 RUN groupadd --gid 10002 maza \
     && useradd --uid 10002 --gid 10002 --no-create-home --home-dir /data maza \
     && install -d -o maza -g maza -m 0700 /data

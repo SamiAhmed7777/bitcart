@@ -30,7 +30,9 @@ The production-node review image is built from the official Maza Core 0.16.4
 x86_64 release asset, verified by its published SHA-256 digest, on a pinned
 Ubuntu 24.04 base image. It runs as a dedicated non-root user, publishes no
 ports and refuses to start without an explicit configuration secret. CI builds
-and inspects this image without publishing or connecting it to a network.
+and inspects this image without publishing or connecting it to a network. It
+also runs the release's proof-of-work and Hive validation unit suite in a
+network-disabled, unprivileged validation stage.
 Independent mainnet synchronization and Hive/MinotaurX validation, an official
 SDK release and final Docker generator acceptance remain outstanding; local
 compose is an inert template.

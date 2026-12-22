@@ -41,7 +41,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Build pinned MAZA node candidate without publishing
-        run: docker build --platform linux/amd64 -f docker/maza/Dockerfile.node -t maza-node:review .
+        run: docker build --platform linux/amd64 --target node -f docker/maza/Dockerfile.node -t maza-node:review .
+      - name: Run the released proof-of-work and Hive validation tests offline
+        run: |
+          docker build --platform linux/amd64 --target validation -f docker/maza/Dockerfile.node -t maza-node:validation .
+          docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges \
+            maza-node:validation --run_test=pow_tests --log_level=test_suite
       - name: Verify release identity and locked-down runtime contract
         run: |
           set -euo pipefail
