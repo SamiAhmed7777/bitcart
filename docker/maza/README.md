@@ -33,6 +33,12 @@ ports and refuses to start without an explicit configuration secret. CI builds
 and inspects this image without publishing or connecting it to a network. A
 network-disabled, unprivileged stage runs the release's passing blockchain
 difficulty, work-limit and equivalent-work tests.
+The image review also starts the official daemon at mainnet genesis with
+wallet support disabled, no network, no published ports, and fresh dummy RPC
+credentials. A separately built receive adapter shares only that disconnected
+namespace to verify the native RPC identity and initial-download contract;
+the mainnet preflight must reject the unsynchronized node before allocation.
+This is an offline runtime test, not connected mainnet synchronization.
 
 The complete 0.16.4 `pow_tests` binary is not green: three inherited
 difficulty fixtures expect values that no longer match MAZA parameters, and

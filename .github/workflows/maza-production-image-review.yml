@@ -7,12 +7,18 @@ on:
       - ".github/workflows/maza-production-image-review.yml"
       - "docker/maza/Dockerfile.node"
       - "docker/maza/node-entrypoint.sh"
+      - "docker/maza/Dockerfile"
+      - "daemons/maza_receive/**"
+      - "tests/native/run_maza_production_offline.sh"
   pull_request:
     branches: [master]
     paths:
       - ".github/workflows/maza-production-image-review.yml"
       - "docker/maza/Dockerfile.node"
       - "docker/maza/node-entrypoint.sh"
+      - "docker/maza/Dockerfile"
+      - "daemons/maza_receive/**"
+      - "tests/native/run_maza_production_offline.sh"
 
 concurrency:
   group: ${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.sha }}
@@ -68,3 +74,8 @@ jobs:
           status="$?"
           set -e
           test "$status" -eq 64
+
+      - name: Build the packaged receive adapter runtime without publishing
+        run: docker build --target runtime -f docker/maza/Dockerfile -t maza-receive:review .
+      - name: Verify wallet-disabled released node and adapter preflight offline
+        run: bash tests/native/run_maza_production_offline.sh
