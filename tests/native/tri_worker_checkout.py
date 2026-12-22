@@ -175,10 +175,29 @@ async def test_tri_native_checkout(client: AsyncClient, token: str, tri_funded_l
 
     # The second receipt appears while the real worker is down. It must recover it after reconnect.
     second = await asyncio.to_thread(lab.node.fund, address, Decimal("0.75"))
-    await asyncio.to_thread(lab.node.mine, 2)
     async with actual_worker(lab):
+        paid = await wait_status(client, invoice["id"], "paid", Decimal("1"))
+        assert len(paid["tx_hashes"]) == 2 and set(paid["tx_hashes"]) == {first, second}
+
+    # Replace the payment block while the worker is down. On reconnect the actual
+    # payment processor must roll its persisted database row back to the surviving
+    # partial receipt, not retain a fixture-only or stale complete result.
+    await asyncio.to_thread(lab.node.mine, 2)
+    await asyncio.to_thread(lab.node.fork, 3)
+    async with actual_worker(lab):
+        rolled_back = await wait_status(client, invoice["id"], "pending", Decimal("0.25"))
+        assert rolled_back["tx_hashes"] == [first]
+
+        # Classic returns the disconnected payment to its mempool. Mine it again
+        # through ordinary native validation and require the worker/database to
+        # progress from paid to complete at the configured two confirmations.
+        await asyncio.to_thread(lab.node.mine, 1)
+        await wait_status(client, invoice["id"], "paid", Decimal("1"))
+        await asyncio.to_thread(lab.node.mine, 1)
         settled = await wait_status(client, invoice["id"], "complete", Decimal("1"))
         assert len(settled["tx_hashes"]) == 2 and set(settled["tx_hashes"]) == {first, second}
-        await asyncio.to_thread(lab.node.mine, 2)
-        reread = await wait_status(client, invoice["id"], "complete", Decimal("1"))
-        assert reread["tx_hashes"] == settled["tx_hashes"]
+
+    # A native-node restart must not change the completed API/database receipt.
+    await asyncio.to_thread(lab.node.restart)
+    reread = await wait_status(client, invoice["id"], "complete", Decimal("1"))
+    assert reread["tx_hashes"] == settled["tx_hashes"]
