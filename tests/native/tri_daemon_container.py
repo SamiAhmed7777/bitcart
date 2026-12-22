@@ -8,15 +8,17 @@ import socket
 import subprocess
 import sys
 import time
+from collections.abc import Generator
 from contextlib import contextmanager
 from decimal import Decimal
 from http.client import HTTPConnection
 from pathlib import Path
+from typing import Any
 
 from tests.native.tri_lab import TriLab, require_isolated_namespace
 
 
-def rpc(port, password, method, params):
+def rpc(port: int, password: str, method: str, params: dict[str, Any] | list[Any]) -> dict[str, Any]:
     request = HTTPConnection("127.0.0.1", port, timeout=10)
     try:
         body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
@@ -30,7 +32,7 @@ def rpc(port, password, method, params):
 
 
 @contextmanager
-def service(node, port, password):
+def service(node: TriLab, port: int, password: str) -> Generator[None, None, None]:
     env = {
         **os.environ,
         "TRI_DATA_PATH": str(node.root / "adapter"),
@@ -68,7 +70,7 @@ def service(node, port, password):
             process.wait()
 
 
-def main():
+def main() -> None:
     require_isolated_namespace()
     with TriLab(Path(os.environ["TRI_LAB_DAEMON"])) as node:
         with socket.socket() as sock:

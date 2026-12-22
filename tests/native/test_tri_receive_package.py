@@ -1,6 +1,7 @@
 import asyncio
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 from aiohttp import ClientSession, encode_basic_auth, web
@@ -16,17 +17,17 @@ ADDRESS = "mipcBbFg9gMiCh81Kj8tqqdgoZub1ZJRfn"
 class Chain:
     def __init__(self, root: Path):
         self.root = root
-        self.blocks = []
+        self.blocks: list[dict[str, Any]] = []
         self.enabled = True
 
-    def check(self):
+    def check(self) -> None:
         if not self.enabled:
             raise NativeError("unavailable")
 
-    def new_address(self):
+    def new_address(self) -> str:
         return ADDRESS
 
-    def block(self, number, amount=None):
+    def block(self, number: int, amount: str | None = None) -> str:
         level = len(self.blocks) + 1
         txid = f"{number + 1000:064x}"
         tx = (
@@ -45,7 +46,7 @@ class Chain:
         )
         return txid
 
-    def read(self, method, *args):
+    def read(self, method: str, *args: Any) -> Any:
         self.check()
         if method == "getblockcount":
             return len(self.blocks)
@@ -60,7 +61,7 @@ class Chain:
         raise AssertionError(method)
 
 
-def test_receipt_cache_restart_reorg_and_catchup(tmp_path, monkeypatch):
+def test_receipt_cache_restart_reorg_and_catchup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     chain = Chain(tmp_path)
     book = NativeInvoices(chain, "native:fixture", 111)
     inv = book.add("1")["request_id"]
@@ -83,7 +84,7 @@ def test_receipt_cache_restart_reorg_and_catchup(tmp_path, monkeypatch):
         book.get(inv)
 
 
-def test_db_identity_and_allocation_anchor(tmp_path):
+def test_db_identity_and_allocation_anchor(tmp_path: Path) -> None:
     chain = Chain(tmp_path)
     chain.block(1)
     book = NativeInvoices(chain, "native:fixture", 111)
@@ -96,8 +97,8 @@ def test_db_identity_and_allocation_anchor(tmp_path):
         book.get(inv)
 
 
-def test_receive_rpc_auth_spending_and_events(tmp_path):
-    async def exercise():
+def test_receive_rpc_auth_spending_and_events(tmp_path: Path) -> None:
+    async def exercise() -> None:
         chain = Chain(tmp_path)
         book = NativeInvoices(chain, "native:fixture", 111)
         password = "a" * 32
@@ -115,7 +116,7 @@ def test_receive_rpc_auth_spending_and_events(tmp_path):
                 async with session.get(url + "/spec", headers=headers) as result:
                     assert (await result.json())["capabilities"] == {"lightning": False, "receive_only": True}
 
-                async def rpc(method, params):
+                async def rpc(method: str, params: dict[str, Any]) -> dict[str, Any]:
                     async with session.post(
                         url, headers=headers, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
                     ) as response:
