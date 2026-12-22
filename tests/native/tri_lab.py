@@ -97,6 +97,8 @@ class TriLab:
             sock.bind(("127.0.0.1", 0))
             self.port = sock.getsockname()[1]
         self.process: subprocess.Popen[bytes] | None = None
+        self.output_path = self.root / "trianglesd-output.log"
+        self._output: Any = None
 
     def __enter__(self) -> "TriLab":
         try:
@@ -149,15 +151,24 @@ class TriLab:
         require_isolated_namespace()
         if self.process is not None:
             raise LabError("TRI fixture is already running")
+        self._output = self.output_path.open("ab", buffering=0)
         self.process = subprocess.Popen(
             [str(self.binary), f"-datadir={self.root}", f"-conf={self.conf}", f"-rpcport={self.port}", *_FLAGS],
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stdout=self._output,
+            stderr=subprocess.STDOUT,
         )
         for _ in range(80):
             if self.process.poll() is not None:
-                raise LabError("TRI fixture exited during startup")
+                if self._output is not None:
+                    self._output.close()
+                    self._output = None
+                details = self.output_path.read_text(encoding="utf-8", errors="replace")[-4096:].strip()
+                for debug_log in self.root.rglob("debug.log"):
+                    debug = debug_log.read_text(encoding="utf-8", errors="replace")[-4096:].strip()
+                    if debug:
+                        details += f"\n{debug_log.relative_to(self.root)}:\n{debug}"
+                raise LabError("TRI fixture exited during startup" + (f":\n{details}" if details else ""))
             try:
                 self.read("getinfo")
             except LabError:
@@ -189,6 +200,9 @@ class TriLab:
         try:
             self.stop()
         finally:
+            if self._output is not None:
+                self._output.close()
+                self._output = None
             self._dir.cleanup()
 
     def _height(self) -> int:
