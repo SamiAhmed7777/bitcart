@@ -189,8 +189,8 @@ def test_mainnet_sync_gate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, chan
 
     now = int(time.time())
     tip = "a" * 64
-    info = {"testnet": False, "connections": 1}
-    chain = {
+    info: dict[str, Any] = {"testnet": False, "connections": 1}
+    chain: dict[str, Any] = {
         "chain": "main",
         "blocks": 100,
         "headers": 100,
@@ -198,12 +198,18 @@ def test_mainnet_sync_gate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, chan
         "initialblockdownload": False,
         "forcestaking": False,
     }
-    peer = {"version": 1, "inbound": False, "startingheight": 100, "lastrecv": now}
-    peers = [peer]
-    block = {"time": now}
+    peer: dict[str, Any] = {"version": 1, "inbound": False, "startingheight": 100, "lastrecv": now}
+    peers: list[dict[str, Any]] = [peer]
+    block: dict[str, Any] = {"time": now}
     genesis = GENESIS
-    responses = {"getinfo": info, "getblockchaininfo": chain, "getpeerinfo": peers, "getblock": block, "genesis": genesis}
-    changes = {
+    responses: dict[str, Any] = {
+        "getinfo": info,
+        "getblockchaininfo": chain,
+        "getpeerinfo": peers,
+        "getblock": block,
+        "genesis": genesis,
+    }
+    changes: dict[str, tuple[dict[str, Any], str, Any]] = {
         "missing_ibd": (chain, "initialblockdownload", None),
         "ibd": (chain, "initialblockdownload", True),
         "missing_forcestaking": (chain, "forcestaking", None),
