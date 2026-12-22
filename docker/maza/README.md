@@ -64,8 +64,19 @@ ports and separate dummy RPC credentials. No existing wallet or data is
 mounted. The only native calls are read-only observations. This check needs
 two distinct outbound peer endpoints and two locally validated chains that
 agree at a common height of at least 100, not merely header or peer counts.
-It stops after ten minutes if the proof cannot be obtained and cleans up
-both nodes and networks. A successful prefix check does not establish full
-mainnet synchronization, contemporary Hive/MinotaurX validation, independent
-external chain authority, or official support. Full synchronization requires
-fresh matching tips past the actual activation points and further review.
+The ten-minute prefix mode supplies bounded evidence of connectivity and
+local validation, but not full synchronization. The longer full-review mode
+uses two disposable pruned nodes (1024 MiB target per node), disables
+assumed-valid script shortcuts and has a 150-minute synchronization limit.
+It requires locally validated matching block hashes at height 4,520,000 or
+above, no IBD, matching header/block counts, tip heights within five blocks,
+tip timestamps within two hours and a separate outbound peer endpoint per
+node. Timeout is a failed full-review proof, not a partial success. Neither
+mode imports, allocates or uses a wallet. Both clean up their containers,
+anonymous data volumes and networks.
+
+Pruning is for chain-validation review only; it is not a production receive
+node configuration. A full pass would provide historical chain validation
+through contemporary consensus activation heights, not an exhaustive
+Hive/MinotaurX test suite or independent external chain authority. Runner
+capacity, peer availability and synchronization time can block this proof.

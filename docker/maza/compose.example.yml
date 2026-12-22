@@ -7,6 +7,14 @@ services:
     profiles: [maza]
     networks: [bitcart-private]
     expose: ["5013"]
+    user: "10002:10002"
+    read_only: true
+    tmpfs: ["/tmp:rw,nosuid,nodev"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      MAZA_NODE_CONFIG_FILE: /run/secrets/maza-node-config
+    secrets: [maza-node-config]
     volumes:
       - maza-node-data:/data
     restart: "no"
@@ -44,6 +52,8 @@ volumes:
   maza-node-data:
   maza-receipts:
 secrets:
+  maza-node-config:
+    file: ${MAZA_NODE_CONFIG_FILE:?provide dedicated node RPC configuration}
   maza-login:
     file: ${MAZA_LOGIN_FILE:?}
   maza-password:

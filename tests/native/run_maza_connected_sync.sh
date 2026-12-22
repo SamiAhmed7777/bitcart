@@ -2,6 +2,11 @@
 # Disposable, wallet-disabled, block-only mainnet sync observation. Never
 # mount existing data or publish ports. Native RPC is read-only in this test.
 set -euo pipefail
+mode=${1:-prefix}
+case "$mode" in
+    prefix|full) ;;
+    *) echo "Usage: $0 [prefix|full]" >&2; exit 2 ;;
+esac
 review_dir=$(mktemp -d)
 nodes=()
 networks=()
@@ -20,6 +25,11 @@ for i in 1 2; do
         'discover=0' 'upnp=0' 'dnsseed=1' 'maxconnections=4' \
         'rpcbind=127.0.0.1' 'rpcallowip=127.0.0.1' 'rpcport=18465' \
         'rpcuser=review' "rpcpassword=$password" > "$review_dir/node-$i.conf"
+    if [[ "$mode" == full ]]; then
+        # Pruning is for disposable validation only, never the receive daemon.
+        # Do not skip historical script verification.
+        printf '%s\n' 'prune=1024' 'assumevalid=0' 'dbcache=400' >> "$review_dir/node-$i.conf"
+    fi
     chmod 0444 "$review_dir/node-$i.conf"
     unset password
     network=$(docker network create --driver bridge "maza-review-$(basename "$review_dir")-$i")
@@ -38,15 +48,20 @@ done
 
 # Independent fresh datadirs and separate network namespaces. No wallet,
 # no funding, no address allocation, no mining and no transaction RPC.
-python3 - "${nodes[@]}" <<'PY'
+python3 - "$mode" "${nodes[@]}" <<'PY'
 import json
 import subprocess
 import sys
 import time
 
 GENESIS = "00000c7c73d8ce604178dae13f0fc6ec0be3275614366d44b1b4b5c6e238c60c"
-MIN_BLOCKS = 100
-DEADLINE = time.monotonic() + 600
+MODE = sys.argv[1]
+NODES = sys.argv[2:]
+assert len(NODES) == 2
+FULL_REVIEW = MODE == "full"
+MIN_BLOCKS = 4_520_000 if FULL_REVIEW else 100
+TIME_LIMIT = 150 * 60 if FULL_REVIEW else 600
+DEADLINE = time.monotonic() + TIME_LIMIT
 
 
 def cli(node, method, *args):
@@ -80,6 +95,8 @@ def sample(node):
     assert type(chain["blocks"]) is int and chain["blocks"] >= 0
     assert type(chain["headers"]) is int and chain["headers"] >= chain["blocks"]
     assert type(chain["initialblockdownload"]) is bool
+    if FULL_REVIEW:
+        assert chain["pruned"] is True, "Full review requires disposable pruned storage"
     assert cli(node, "getwalletinfo").returncode != 0, "Wallet RPC must remain disabled"
     assert subprocess.run(
         ["docker", "exec", node, "sh", "-ec", "test ! -e /data/wallet.dat"],
@@ -97,7 +114,7 @@ def sample(node):
 last = None
 while time.monotonic() < DEADLINE:
     try:
-        samples = [sample(node) for node in sys.argv[1:]]
+        samples = [sample(node) for node in NODES]
     except (RuntimeError, subprocess.TimeoutExpired):
         time.sleep(10)
         continue
@@ -107,24 +124,33 @@ while time.monotonic() < DEADLINE:
     last = [(h, c["headers"], c["initialblockdownload"], len(p)) for h, c, p in zip(heights, chains, peers)]
     print(f"blocks, headers, IBD, outbound peer counts: {last}", flush=True)
     common_height = min(heights)
-    # Matching a common *validated* block is stronger than just seeing peers or headers.
+    # Compare independently validated chains, not merely peer or header counts.
     if common_height >= MIN_BLOCKS and all(peers) and len(set.union(*peers)) >= 2:
-        hashes = [rpc(node, "getblockhash", common_height) for node in sys.argv[1:]]
-        assert hashes[0] == hashes[1], "Independent downloaded chains disagree"
-        print(f"PASS: two fresh wallet-disabled nodes agree at validated mainnet block {common_height}: {hashes[0]}")
+        hashes = [rpc(node, "getblockhash", common_height) for node in NODES]
+        if hashes[0] != hashes[1]:
+            # Reorgs between sequential samples can occur. Never accept disagreement.
+            print("Common-height hashes differ; retrying", flush=True)
+            time.sleep(15)
+            continue
         full = all(
             chain["initialblockdownload"] is False and chain["headers"] == chain["blocks"]
             for chain in chains
         )
         if full:
             # A stale chain must not be described as current, even if IBD is false.
-            tips = [rpc(node, "getblock", chain["bestblockhash"]) for node, chain in zip(sys.argv[1:], chains)]
+            tips = [rpc(node, "getblockheader", chain["bestblockhash"]) for node, chain in zip(NODES, chains)]
             full = max(heights) - min(heights) <= 5 and all(
-                type(tip["time"]) is int and abs(time.time() - tip["time"]) <= 7200 for tip in tips
+                type(tip["time"]) is int and 0 <= time.time() - tip["time"] <= 7200
+                for tip in tips
             )
-        print("Fresh synchronized tips observed" if full else "PARTIAL PREFIX ONLY: full mainnet synchronization remains unverified")
-        break
-    time.sleep(15)
+        # Require at least one distinct endpoint for each node in full mode.
+        if FULL_REVIEW:
+            full = full and all(peers[i] - peers[1 - i] for i in range(2))
+        if full or not FULL_REVIEW:
+            print(f"PASS: two fresh wallet-disabled nodes agree at validated mainnet block {common_height}: {hashes[0]}")
+            print("Fresh synchronized tips observed" if full else "PARTIAL PREFIX ONLY: full mainnet synchronization remains unverified")
+            break
+    time.sleep(60 if FULL_REVIEW else 15)
 else:
-    raise SystemExit(f"Connected sync prefix proof not obtained in ten minutes; last sample={last!r}")
+    raise SystemExit(f"{MODE} proof not obtained within {TIME_LIMIT} seconds; last sample={last!r}")
 PY

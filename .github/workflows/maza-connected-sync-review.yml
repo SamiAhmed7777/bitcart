@@ -19,11 +19,11 @@ defaults:
     shell: bash
 
 jobs:
-  connected-prefix:
-    name: connected-prefix
+  connected-full-review:
+    name: connected-full-review
     if: github.repository == 'SamiAhmed7777/bitcart' && github.event_name == 'push'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 175
 
     strategy:
       matrix:
@@ -35,5 +35,5 @@ jobs:
           persist-credentials: false
       - name: Build the pinned released node without publishing
         run: docker build --platform linux/amd64 --target node -f docker/maza/Dockerfile.node -t maza-node:review .
-      - name: Check two independent disposable wallet-disabled mainnet prefixes
-        run: bash tests/native/run_maza_connected_sync.sh
+      - name: Check two disposable wallet-disabled mainnet nodes through current tips
+        run: bash tests/native/run_maza_connected_sync.sh full
