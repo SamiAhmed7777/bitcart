@@ -23,7 +23,7 @@ jobs:
     name: connected-full-review
     if: github.repository == 'SamiAhmed7777/bitcart' && github.event_name == 'push'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 175
+    timeout-minutes: 265
 
     strategy:
       matrix:

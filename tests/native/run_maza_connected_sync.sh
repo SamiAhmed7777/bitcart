@@ -60,7 +60,11 @@ NODES = sys.argv[2:]
 assert len(NODES) == 2
 FULL_REVIEW = MODE == "full"
 MIN_BLOCKS = 4_520_000 if FULL_REVIEW else 100
-TIME_LIMIT = 150 * 60 if FULL_REVIEW else 600
+# The first bounded run reached 4,532,089 blocks on one node and
+# 3,724,069 on the other in 150 minutes. The slower node was still
+# advancing at about 35,000 blocks/minute, so allow more time without
+# relaxing any chain, freshness, wallet, or peer acceptance condition.
+TIME_LIMIT = 240 * 60 if FULL_REVIEW else 600
 DEADLINE = time.monotonic() + TIME_LIMIT
 
 
