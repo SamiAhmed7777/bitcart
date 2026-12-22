@@ -45,3 +45,14 @@ and runs its acceptance target unprivileged with network none, all capabilities
 dropped and no new privileges. All funds in this workflow are generated
 disposable fixture funds. The actual API/worker acceptance uses the same
 daemon receipt/RPC implementation with a genuine isolated Classic node.
+
+Mainnet readiness fails closed unless Classic provides explicit
+`initialblockdownload=false` and `forcestaking=false` fields. Classic's
+`headers` mirrors the active block height and is not independent header
+evidence; the adapter additionally requires a recently active outbound
+peer with a reported starting height and rejects observed peer heights
+more than five blocks ahead. Chain identity, canonical tip hash and tip
+freshness are also checked. These are local readiness safeguards, not a
+proof against a coordinated eclipse or a substitute for independently
+verified mainnet synchronization. Classic v6.2.6.8 does not expose the
+required fields; a reviewed successor is needed before production use.

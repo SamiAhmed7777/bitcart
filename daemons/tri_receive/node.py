@@ -16,6 +16,7 @@ _METHODS = frozenset(
         "getinfo",
         "testnetstatus",
         "getblockchaininfo",
+        "getpeerinfo",
         "getblockcount",
         "getblockhash",
         "getblock",
@@ -43,13 +44,23 @@ class NativeNode:
     def _rpc(self, method: str, *params: object) -> Any:
         if method not in _METHODS:
             raise NativeError("Unsupported native RPC")
-        if self.network == "isolated" and {name for _, name in socket.if_nameindex()} != {"lo"}:
+        if self.network == "isolated" and {
+            name for _, name in socket.if_nameindex()
+        } != {"lo"}:
             raise NativeError("Isolated network must have loopback only")
         request_id = secrets.token_hex(16)
-        body = json.dumps({"jsonrpc": "1.0", "id": request_id, "method": method, "params": params}, allow_nan=False)
+        body = json.dumps(
+            {"jsonrpc": "1.0", "id": request_id, "method": method, "params": params},
+            allow_nan=False,
+        )
         connection = HTTPConnection("127.0.0.1", self.port, timeout=20)
         try:
-            connection.request("POST", "/", body, {"Authorization": self.auth, "Content-Type": "application/json"})
+            connection.request(
+                "POST",
+                "/",
+                body,
+                {"Authorization": self.auth, "Content-Type": "application/json"},
+            )
             response = connection.getresponse()
             data = response.read(32 * 1024 * 1024 + 1)
             if response.status != 200 or len(data) > 32 * 1024 * 1024:
@@ -86,21 +97,54 @@ class NativeNode:
                 raise NativeError("Not a disposable isolated TRI chain")
             return
         chain = self._rpc("getblockchaininfo")
-        if info.get("testnet") is not False or type(info.get("connections")) is not int or info["connections"] < 1:
+        if (
+            info.get("testnet") is not False
+            or type(info.get("connections")) is not int
+            or info["connections"] < 1
+        ):
             raise NativeError("Mainnet requires a connected node")
         if (
             not isinstance(chain, dict)
             or chain.get("chain") != "main"
             or type(chain.get("blocks")) is not int
-            or chain.get("headers") != chain["blocks"]
-            or chain.get("initialblockdownload", False) is not False
+            or chain["blocks"] < 0
+            or type(chain.get("headers")) is not int
+            or chain["headers"] != chain["blocks"]
+            or chain.get("initialblockdownload") is not False
+            or chain.get("forcestaking") is not False
         ):
             raise NativeError("Mainnet node not synchronized")
+        # Classic reports active block height as "headers", not a separate
+        # header chain. Check fresh peer observations as additional evidence.
+        peers = self._rpc("getpeerinfo")
+        now = time.time()
+        if not isinstance(peers, list):
+            raise NativeError("Malformed peer evidence")
+        heights = [
+            peer["startingheight"]
+            for peer in peers
+            if isinstance(peer, dict)
+            and peer.get("inbound") is False
+            and type(peer.get("startingheight")) is int
+            and peer["startingheight"] >= 0
+            and type(peer.get("version")) is int
+            and peer["version"] > 0
+            and type(peer.get("lastrecv")) is int
+            and 0 <= now - peer["lastrecv"] <= 600
+        ]
+        if not heights or max(heights) > chain["blocks"] + 5:
+            raise NativeError(
+                "Missing fresh outbound peers or active chain behind peer"
+            )
         tip = self._rpc("getblockhash", chain["blocks"])
         if tip != chain.get("bestblockhash"):
             raise NativeError("Inconsistent chain tip")
         block = self._rpc("getblock", tip)
-        if not isinstance(block, dict) or type(block.get("time")) is not int or abs(time.time() - block["time"]) > 7200:
+        if (
+            not isinstance(block, dict)
+            or type(block.get("time")) is not int
+            or abs(time.time() - block["time"]) > 7200
+        ):
             raise NativeError("Stale or implausible mainnet tip")
 
     def read(self, method: str, *params: object) -> Any:
