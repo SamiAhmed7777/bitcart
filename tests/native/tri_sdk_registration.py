@@ -4,12 +4,13 @@ from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock
 
+from bitcart import BTC, COINS, TRI, APIManager  # type: ignore[attr-defined]
+from fastapi import HTTPException
+
 from api.ext.moneyformat import currency_table
 from api.services.coins import CoinService
 from api.services.plugin_registry import PluginRegistry
 from api.settings import Settings
-from bitcart import BTC, COINS, TRI, APIManager  # type: ignore[attr-defined]
-from fastapi import HTTPException
 
 
 async def main() -> None:

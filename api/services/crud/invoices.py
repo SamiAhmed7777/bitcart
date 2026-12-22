@@ -691,15 +691,18 @@ class InvoiceService(CRUDService[models.Invoice]):
         tx_amounts = {tx_hash: tx_amounts[tx_hash] for tx_hash in tx_hashes if tx_hash in tx_amounts}
         if (
             status == InvoiceStatus.PENDING
-            and invoice.status in (InvoiceStatus.PENDING, InvoiceStatus.PAID)
             and method
+            and (
+                invoice.status == InvoiceStatus.PENDING
+                or (invoice.status == InvoiceStatus.PAID and method.currency.lower() == "tri")
+            )
             and sent_amount > 0
             and (not invoice.payment_id or invoice.payment_id == method.id)
         ):
             method.update(is_used=True)
+            if invoice.status == InvoiceStatus.PAID:
+                invoice.update(status=InvoiceStatus.PENDING, paid_date=None)
             invoice.update(
-                status=InvoiceStatus.PENDING,
-                paid_date=None,
                 paid_currency=method.get_name(),
                 discount=method.discount,
                 tx_hashes=tx_hashes,

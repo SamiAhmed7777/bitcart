@@ -18,14 +18,14 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from aiohttp import web
-from api.settings import Settings
-from tests.helper import create_store
-from tests.native.tri_lab import TriLab, require_isolated_namespace
 
 from api import constants
+from api.settings import Settings
 from daemons.tri_receive.ledger import NativeInvoices
 from daemons.tri_receive.node import NativeNode
 from daemons.tri_receive.service import WS_READY, create_app
+from tests.helper import create_store
+from tests.native.tri_lab import TriLab, require_isolated_namespace
 
 if TYPE_CHECKING:
     from httpx import AsyncClient
