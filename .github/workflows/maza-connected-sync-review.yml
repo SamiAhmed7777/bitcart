@@ -8,8 +8,8 @@ on:
       - "tests/native/run_maza_connected_sync.sh"
 
 concurrency:
-  group: ${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: true
+  group: ${{ github.workflow_ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
