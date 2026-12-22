@@ -189,8 +189,10 @@ async def test_tri_native_checkout(client: AsyncClient, token: str, tri_funded_l
         await asyncio.to_thread(lab.node.mine, 2)
         await wait_status(client, invoice["id"], "pending", Decimal("0.25"))
 
-    # The second receipt appears while the real worker is down. It must recover it after reconnect.
+    # The second receipt is validated once while the real worker is down. It
+    # must recover that one-confirmation payment after reconnect.
     second = await asyncio.to_thread(lab.node.fund, address, Decimal("0.75"))
+    await asyncio.to_thread(lab.node.mine, 1)
     async with actual_worker(lab):
         paid = await wait_status(client, invoice["id"], "paid", Decimal("1"))
         assert len(paid["tx_hashes"]) == 2 and set(paid["tx_hashes"]) == {first, second}
