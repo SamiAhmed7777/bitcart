@@ -41,4 +41,4 @@ new file mode 100644
 +
 +    coin_name = "TRI"
 +    friendly_name = "Cryptographic Triangles"
-+    RPC_URL = "http://localhost:5011"
++    RPC_URL = "http://localhost:5012"

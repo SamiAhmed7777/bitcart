@@ -30,6 +30,11 @@ async def main() -> None:
     # CoinService intentionally passes a wallet descriptor; the SDK annotation is narrower.
     assert type(scoped) is TRI and cast(object, scoped.xpub) == {"xpub": "native:fixture"}
     assert scoped.rpc_url == "http://127.0.0.1:19343" and scoped.amount_field == "amount_TRI"
+    values.clear()
+    default_settings = SimpleNamespace(ENABLED_CRYPTOS=["tri", "xmr"], config=config)
+    default_service = CoinService(cast(Settings, default_settings), cast(PluginRegistry, filters))
+    assert (await default_service.get_coin("TRI")).rpc_url == "http://localhost:5012"
+    assert (await default_service.get_coin("XMR")).rpc_url == "http://localhost:5011"
     try:
         await service.get_coin("maza")
     except HTTPException as exc:
