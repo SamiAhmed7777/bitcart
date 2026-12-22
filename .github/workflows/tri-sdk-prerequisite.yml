@@ -4,7 +4,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/tri-sdk-prerequisite.yml
-      - tests/native/bitcart-sdk-tri.patch
+      - tests/native/vendor/**
       - tests/native/tri_sdk_registration.py
       - api/services/coins.py
       - uv.lock
@@ -31,12 +31,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: bitcart/bitcart-sdk
-          ref: 2e5e5cbe60d20f966b59abad8dd7d480b7ea8e48
-          path: reference-bitcart-sdk
-          persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
@@ -47,11 +41,10 @@ jobs:
       - name: Verify SDK and real Bitcart CoinService registration
         run: |
           set -euo pipefail
-          sdk="$PWD/reference-bitcart-sdk"
-          patch="$PWD/tests/native/bitcart-sdk-tri.patch"
-          test "$(git -C "$sdk" rev-parse HEAD)" = 2e5e5cbe60d20f966b59abad8dd7d480b7ea8e48
-          git -C "$sdk" apply --check "$patch"
-          git -C "$sdk" apply "$patch"
+          wheel="tests/native/vendor/bitcart-1.19.5.0+tri.1-py3-none-any.whl"
+          echo "450d703a7eb7b2db52d3d90657a864c2535a02944c8c451e8e49db5674b49537  $wheel" | sha256sum -c -
+          uv add --group web --no-sync "./$wheel"
+          uv lock --check
           uv sync --frozen --no-dev --group web --group otel --group test
-          uv pip install --no-deps "$sdk"
+          uv run --no-sync python -c 'from importlib.metadata import version; assert version("bitcart") == "1.19.5.0+tri.1"'
           uv run --no-sync python -m tests.native.tri_sdk_registration

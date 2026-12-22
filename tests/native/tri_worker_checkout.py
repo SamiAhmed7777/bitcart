@@ -18,13 +18,14 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from aiohttp import web
-
-from api import constants
 from api.settings import Settings
 from tests.helper import create_store
 from tests.native.tri_lab import TriLab, require_isolated_namespace
-from tests.native.tri_lab_invoices import LabInvoices
-from tests.native.tri_lab_rpc import WS_READY, create_app
+
+from api import constants
+from daemons.tri_receive.ledger import NativeInvoices
+from daemons.tri_receive.node import NativeNode
+from daemons.tri_receive.service import WS_READY, create_app
 
 if TYPE_CHECKING:
     from httpx import AsyncClient
@@ -59,7 +60,8 @@ async def tri_funded_lab(anyio_backend: tuple[str, dict[str, Any]]) -> AsyncIter
         assert node.read("getbalance") >= 2
         login = "trilab"
         password = secrets.token_hex(32)
-        invoices = await asyncio.to_thread(LabInvoices, node)
+        native = NativeNode(node.root, "isolated", node.port, "lab", node.password)
+        invoices = await asyncio.to_thread(NativeInvoices, native, "native:fixture", 111)
         app = create_app(invoices, login, password)
         runner = web.AppRunner(app)
         await runner.setup()
@@ -172,7 +174,7 @@ async def wait_status(
 async def test_tri_native_checkout(client: AsyncClient, token: str, tri_funded_lab: CheckoutLab) -> None:
     lab = tri_funded_lab
     async with actual_worker(lab):
-        store = await create_store(client, token, custom_wallet_attrs={"currency": "tri", "xpub": LabInvoices.alias})
+        store = await create_store(client, token, custom_wallet_attrs={"currency": "tri", "xpub": "native:fixture"})
         changed = await client.patch(
             f"/stores/{store['id']}/checkout_settings",
             json={"transaction_speed": 2, "underpaid_percentage": 0, "include_network_fee": False},

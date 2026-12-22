@@ -6,9 +6,15 @@ on:
     paths:
       - ".github/workflows/tri-native-checkout-lab.yml"
       - "tests/native/tri_lab_rpc.py"
+      - "tests/native/tri_daemon_container.py"
+      - "tests/native/test_tri_receive_package.py"
+      - "daemons/tri_receive/**"
+      - "docker/tri/**"
+      - "api/services/payment_processor.py"
+      - "api/services/crud/invoices.py"
       - "tests/native/tri_worker_checkout.py"
       - "tests/native/run_tri_worker_checkout.sh"
-      - "tests/native/bitcart-sdk-tri.patch"
+      - "tests/native/vendor/**"
       - "tests/native/tri_lab.py"
       - "tests/native/tri_lab_invoices.py"
       - "tests/native/test_tri_lab_invoices.py"
@@ -56,12 +62,6 @@ jobs:
         with:
           version: "0.13.15"
           enable-cache: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: bitcart/bitcart-sdk
-          ref: 2e5e5cbe60d20f966b59abad8dd7d480b7ea8e48
-          path: reference-bitcart-sdk
-          persist-credentials: false
       - name: Verify the fixture chain identity guard
         run: python -m unittest tests.native.test_tri_lab_guard tests.native.test_tri_lab_invoices
       - name: Install Classic build dependencies
@@ -96,15 +96,34 @@ jobs:
             exec runuser -u "$2" -- env TRI_LAB_DAEMON="$3" "$4" -m tests.native.tri_chain_acceptance
           ' _ "$PWD" "$(id -un)" "$PWD/reference-isolated-classic/build/bin/trianglesd" "$(command -v python)"
 
+      - name: Build packaged TRI daemon and validate native Docker lifecycle
+        run: |
+          set -euo pipefail
+          context="$(mktemp -d)"
+          trap 'rm -rf "$context"' EXIT
+          mkdir -p "$context/.tri-docker-native/lib" "$context/daemons" "$context/tests/native"
+          cp -r daemons/tri_receive "$context/daemons/"
+          cp tests/native/tri_lab.py tests/native/tri_daemon_container.py "$context/tests/native/"
+          binary="$PWD/reference-isolated-classic/build/bin/trianglesd"
+          cp "$binary" "$context/.tri-docker-native/trianglesd"
+          ldd "$binary" > "$context/linked"
+          ! grep -q 'not found' "$context/linked"
+          awk '$2 == "=>" && $3 ~ /^\// {print $3}' "$context/linked" | sort -u | while read -r lib; do
+            case "$(basename "$lib")" in libc.so.*|libm.so.*|libpthread.so.*|libdl.so.*|librt.so.*|ld-linux*) ;; *) cp -L "$lib" "$context/.tri-docker-native/lib/" ;; esac
+          done
+          docker build --target runtime -f docker/tri/Dockerfile -t tri-receive:review "$context"
+          docker build --target acceptance -f docker/tri/Dockerfile -t tri-receive:acceptance "$context"
+          docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges tri-receive:acceptance
+
       - name: Prepare locked API worker and renderer before isolation
         run: |
           set -euo pipefail
-          sdk="$PWD/reference-bitcart-sdk"
-          test "$(git -C "$sdk" rev-parse HEAD)" = 2e5e5cbe60d20f966b59abad8dd7d480b7ea8e48
-          git -C "$sdk" apply --check "$PWD/tests/native/bitcart-sdk-tri.patch"
-          git -C "$sdk" apply "$PWD/tests/native/bitcart-sdk-tri.patch"
+          wheel="tests/native/vendor/bitcart-1.19.5.0+tri.1-py3-none-any.whl"
+          echo "450d703a7eb7b2db52d3d90657a864c2535a02944c8c451e8e49db5674b49537  $wheel" | sha256sum -c -
+          uv add --group web --no-sync "./$wheel"
+          uv lock --check
           uv sync --frozen --no-dev --group web --group otel --group test
-          uv pip install --no-deps "$sdk"
+          uv run --no-sync python -c 'from importlib.metadata import version; assert version("bitcart") == "1.19.5.0+tri.1"'
           cargo build --locked --quiet --manifest-path renderer/Cargo.toml
       - name: Run actual API worker and funded TRI checkout in isolation
         run: |
