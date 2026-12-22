@@ -46,11 +46,14 @@ test "$status" -eq 64
 node_id=$(docker run -d --network none --cap-drop ALL --security-opt=no-new-privileges \
     --read-only --tmpfs /tmp:rw,nosuid,nodev \
     --mount "type=bind,src=$review_dir/node.conf,dst=/run/secrets/tri-node-config,readonly" \
-    --entrypoint /usr/local/bin/trianglesd tri-node:review \
-    -conf=/run/secrets/tri-node-config -datadir=/data -daemon=0 -server=1 \
+    --entrypoint /bin/bash tri-node:review -ceu '
+    umask 077
+    install -m 0600 /run/secrets/tri-node-config /tmp/tri-review.conf
+    exec /usr/local/bin/trianglesd \
+    -conf=/tmp/tri-review.conf -datadir=/data -daemon=0 -server=1 \
     -rpcbind=127.0.0.1 -rpcallowip=127.0.0.1 -testnet=0 -listen=0 -connect=0 \
     -staking=0 -forcestaking=0 -gen=0 -snapshot=0 -bootstrap=0 -nosmsg=1 -rest=0 \
-    -notor=1 -recovery-mode=1 -i2p=0 -printtoconsole=1)
+    -notor=1 -recovery-mode=1 -i2p=0 -printtoconsole=1')
 [[ "$node_id" =~ ^[0-9a-f]{64}$ ]]
 test "$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$node_id")" = none
 test "$(docker inspect --format '{{.Config.User}}' "$node_id")" = 10002:10002
@@ -59,7 +62,7 @@ port_bindings=$(docker inspect --format '{{json .HostConfig.PortBindings}}' "$no
 [[ "$port_bindings" == '{}' || "$port_bindings" == null ]]
 
 native_rpc() {
-    docker exec "$node_id" /usr/local/bin/triangles-cli -conf=/run/secrets/tri-node-config -datadir=/data "$@"
+    docker exec "$node_id" /usr/local/bin/triangles-cli -conf=/tmp/tri-review.conf -datadir=/data "$@"
 }
 ready=false
 for _ in $(seq 1 120); do

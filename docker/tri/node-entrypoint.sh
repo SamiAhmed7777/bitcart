@@ -31,6 +31,13 @@ while IFS= read -r line || [[ -n "$line" ]]; do
     esac
 done < "$config"
 [[ -n "$user" && -n "$password" && -n "$port" ]] || fail
+# Classic requires its actual config to be a regular file owned by the
+# current UID with no group/other access. A Compose file secret can have
+# different ownership/mode; copy only the already validated fields into
+# the container-local /tmp (use a tmpfs with a read-only root filesystem).
+config=$(mktemp /tmp/tri-node-config.XXXXXXXX)
+printf 'rpcuser=%s\nrpcpassword=%s\nrpcport=%s\n' "$user" "$password" "$port" > "$config"
+chmod 0600 "$config"
 unset user password port line
 # No user-supplied flags, no clearnet recovery mode, no mining/staking,
 # no snapshot import, and no exposed native RPC.

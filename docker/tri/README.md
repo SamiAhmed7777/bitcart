@@ -70,7 +70,11 @@ resolved at build time, so byte-for-byte reproducibility is not claimed.
 The node starts nonroot (10002:10002), with the native RPC bound to
 loopback. It requires a mounted `TRI_NODE_CONFIG_FILE` secret consisting only
 of one `rpcuser`, `rpcpassword` (at least 32 safe ASCII characters) and
-`rpcport` entry, with optional blank lines and comments. Other settings and
+`rpcport` entry, with optional blank lines and comments. The mounted file must be
+readable by UID 10002; the launcher writes only the validated fields to
+an owner-only (0600) temporary file on /tmp, as Classic itself rejects
+configurations with group or other access. Mount /tmp as a tmpfs when
+the root filesystem is read-only. Other settings and
 extra command-line flags are rejected. The production launcher explicitly
 disables mining, staking, force staking, snapshot bootstrap, inbound P2P,
 and secure messaging, and keeps the native Tor transport enabled. No node
