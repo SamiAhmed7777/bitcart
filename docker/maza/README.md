@@ -1,0 +1,35 @@
+# MAZA-only receive adapter review candidate
+
+This independent branch is based on the Bitcart master base, not the TRI
+branch or historical combined laboratory branch. SDK wheel 1.19.5.0+maza.1
+is a local review candidate, not an official release. The native test image
+uses pinned Maza Core commit 03e8f72746757b603d9855d3130cbffcd5100430
+with documented regtest-only initialization fixes and compiler portability
+fixes. It is not a production node image. No live funds or deployment.
+
+The adapter requires a synchronized dedicated node, native RPC bound to
+loopback in a shared network namespace, explicit separate credentials, and
+a private RPC CIDR. MAZA SDK uses port 5013, eight decimals and the native
+MAX_MONEY (2,400,000,000 MAZA). Only native legacy P2PKH receive addresses
+are allocated; canonical output script bytes, not floating point or address
+labels, determine payment evidence. Mainnet and disposable regtest have
+separate verified genesis hashes and P2PKH prefixes (50 and 140). Regtest
+requires a nonconnected network namespace; the adapter guards it separately
+from its mainnet freshness and synchronization checks. No payout or
+Lightning support. The adapter does not mine or spend; only the guarded
+test harness can fund from disposable coinbase outputs.
+
+A completed invoice losing confirmation is terminal invalid/failed_confirm
+and requires merchant review. Never replay paid-date or fulfillment when
+the receipt returns. Other currencies retain upstream behavior. The ledger
+fails closed if a fork crosses its original allocation anchor, and bounded
+catch-up does not report incomplete evidence as zero. One dedicated wallet,
+no mempool settlement or multi-merchant custody. Mainnet and Hive/MinotaurX
+validation, audited image references, official SDK release and Docker
+generator integration are outstanding; local compose is an inert template.
+
+The candidate's native workflow is push-triggered only on the independent
+MAZA branch. It builds the pinned disposable native fixture and the
+packaged adapter, validates a network-none container, then installs the
+candidate wheel and exercises the actual Bitcart API/worker with the
+same native RPC and ledger in a loopback-only namespace.

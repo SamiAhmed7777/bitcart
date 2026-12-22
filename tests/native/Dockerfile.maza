@@ -1,0 +1,57 @@
+# Disposable native smoke test image only, not a production distribution.
+FROM ubuntu:22.04
+ARG DEBIAN_FRONTEND=noninteractive
+ARG BUILD_JOBS=2
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates git build-essential libtool autotools-dev automake pkg-config \
+    libssl-dev libevent-dev bsdmainutils python3 libboost-all-dev libdb++-dev gdb \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+RUN git init && git remote add origin https://github.com/SamiAhmed7777/maza.git && \
+    git fetch --depth=1 origin 03e8f72746757b603d9855d3130cbffcd5100430 && \
+    git checkout --detach FETCH_HEAD && \
+    test "$(git rev-parse HEAD)" = 03e8f72746757b603d9855d3130cbffcd5100430
+# The pinned source uses std::deque; newer GCC requires its direct header.
+RUN test "$(grep -Fxc '#include <future>' src/httpserver.cpp)" = 1 && \
+    sed -i '/^#include <future>$/i #include <deque>' src/httpserver.cpp && \
+    grep -Fxq '#include <deque>' src/httpserver.cpp
+# Boost 1.73+ no longer exposes bind placeholders globally via transitive headers.
+# Scope the compatibility imports to the two legacy translation units.
+RUN test "$(grep -Fxc '#include <boost/thread.hpp>' src/validation.cpp)" = 1 && \
+    test "$(grep -Fxc '#include <boost/signals2/signal.hpp>' src/validationinterface.cpp)" = 1 && \
+    sed -i '/^#include <boost\/thread.hpp>$/a #include <boost/bind/bind.hpp>\nusing boost::placeholders::_1;\nusing boost::placeholders::_2;' src/validation.cpp && \
+    sed -i '/^#include <boost\/signals2\/signal.hpp>$/a #include <boost/bind/bind.hpp>\nusing boost::placeholders::_1;\nusing boost::placeholders::_2;\nusing boost::placeholders::_3;' src/validationinterface.cpp && \
+    grep -Fxq 'using boost::placeholders::_2;' src/validation.cpp && \
+    grep -Fxq 'using boost::placeholders::_3;' src/validationinterface.cpp
+# Modern GCC rejects arrays of over-aligned typedefs whose sizes are not
+# multiples of the declared alignment. Apply alignment to the structs instead.
+# Only the isolated build is patched; verify the unchanged BLAKE2s digest
+# implementation against independent known answers before compiling the daemon.
+RUN test "$(grep -Fxc '  ALIGN( 64 ) typedef struct __blake2s_state' src/crypto/minotaurx/blake2.h)" = 1 && \
+    test "$(grep -Fxc '  ALIGN( 64 ) typedef struct __blake2b_state' src/crypto/minotaurx/blake2.h)" = 1 && \
+    sed -i 's/ALIGN( 64 ) typedef struct __blake2s_state/typedef struct ALIGN( 64 ) __blake2s_state/; s/ALIGN( 64 ) typedef struct __blake2b_state/typedef struct ALIGN( 64 ) __blake2b_state/' src/crypto/minotaurx/blake2.h
+COPY blake2s_check.py /tmp/blake2s_check.py
+RUN cc -shared -fPIC -O2 src/crypto/minotaurx/blake2s-ref.c -o /tmp/libblake2s-fixture.so && \
+    python3 /tmp/blake2s_check.py /tmp/libblake2s-fixture.so && \
+    rm /tmp/libblake2s-fixture.so /tmp/blake2s_check.py
+# The pinned disposable regtest has two stale literals from an older genesis.
+# Its existing block-hash assertion agrees with the current header. The
+# transaction/reward is identical on main, test and regtest; use the same known
+# Merkle root. Change only the regtest expectations, not block creation or checks.
+RUN test "$(grep -Fc 'e0028eb9648db56b1ac77cf090b99048a8007e2bb64b68f092c03c7f56a662c7' src/chainparams.cpp)" = 1 && \
+    test "$(grep -Fc '000008ca1832a4baf228eb1553c03d3a2c8e02399550dd6ea8d65cec3ef23d2e' src/chainparams.cpp)" = 1 && \
+    test "$(grep -Fc '62d496378e5834989dd9594cfc168dbb76f84a39bbda18286cddc7d1d1589f4f' src/chainparams.cpp)" = 2 && \
+    sed -i '/^class CRegTestParams/,/^};/s/e0028eb9648db56b1ac77cf090b99048a8007e2bb64b68f092c03c7f56a662c7/62d496378e5834989dd9594cfc168dbb76f84a39bbda18286cddc7d1d1589f4f/; /^class CRegTestParams/,/^};/s/000008ca1832a4baf228eb1553c03d3a2c8e02399550dd6ea8d65cec3ef23d2e/57939ce0a96bf42965fee5956528a456d0edfb879b8bd699bcbb4786d27b979d/' src/chainparams.cpp && \
+    test "$(grep -Fc '62d496378e5834989dd9594cfc168dbb76f84a39bbda18286cddc7d1d1589f4f' src/chainparams.cpp)" = 3 && \
+    test "$(grep -Fc '57939ce0a96bf42965fee5956528a456d0edfb879b8bd699bcbb4786d27b979d' src/chainparams.cpp)" = 2 && \
+    git diff --check -- src/chainparams.cpp
+# Regtest alone omitted the vector indexed by CheckProofOfWork, causing an
+# out-of-bounds read on genesis. Initialize legacy regtest parameters only;
+# never change public network proof of work or validation rules.
+COPY maza_regtest_params.py /tmp/maza_regtest_params.py
+RUN python3 /tmp/maza_regtest_params.py src/chainparams.cpp && git diff --check -- src/chainparams.cpp
+RUN ./autogen.sh && ./configure --without-gui --with-incompatible-bdb --disable-tests --disable-bench --without-miniupnpc && \
+    make -j"$BUILD_JOBS" && install -m 0755 src/mazad src/maza-cli /usr/local/bin/
+RUN groupadd -g 10001 lab && useradd -u 10001 -g 10001 -M lab
+USER 10001:10001
+WORKDIR /tmp

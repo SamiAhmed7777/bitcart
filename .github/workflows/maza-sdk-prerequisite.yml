@@ -1,0 +1,46 @@
+name: MAZA SDK Prerequisite
+
+on:
+  push:
+    branches: [integration/maza-sdk-prerequisite]
+
+concurrency:
+  group: ${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  registration:
+    name: registration
+    if: github.repository == 'SamiAhmed7777/bitcart'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        with:
+          version: "0.13.15"
+          enable-cache: false
+      - name: Verify SDK and real Bitcart CoinService registration
+        run: |
+          set -euo pipefail
+          wheel="tests/native/vendor/bitcart-1.19.5.0+maza.1-py3-none-any.whl"
+          echo "58f86959f4a2b9f48acf57d6476c687af1d922c3c74c53a3bc22283e59e876ef  $wheel" | sha256sum -c -
+          uv add --group web --no-sync "./$wheel"
+          uv lock --check
+          uv sync --frozen --no-dev --group web --group otel --group test
+          uv run --no-sync python -c 'from importlib.metadata import version; assert version("bitcart") == "1.19.5.0+maza.1"'
+          uv run --no-sync python -m tests.native.maza_sdk_registration
+          uv run --no-sync python -m pytest -o addopts= tests/native/test_maza_receive_package.py
