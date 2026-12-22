@@ -49,7 +49,7 @@ def parse(body: dict[str, Any]) -> tuple[object, object, list[Any], dict[str, An
         raise ValueError
     selector = kwargs.pop("xpub", None)
     if isinstance(selector, dict):
-        if set(selector) - {"xpub", "contract"} or selector.get("contract") is not None:
+        if set(selector) - {"xpub", "contract"} or selector.get("contract") not in (None, ""):
             raise ValueError
         selector = selector.get("xpub")
     return method, selector, args, kwargs
