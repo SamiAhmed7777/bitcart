@@ -45,6 +45,11 @@ RUN test "$(grep -Fc 'e0028eb9648db56b1ac77cf090b99048a8007e2bb64b68f092c03c7f56
     test "$(grep -Fc '62d496378e5834989dd9594cfc168dbb76f84a39bbda18286cddc7d1d1589f4f' src/chainparams.cpp)" = 3 && \
     test "$(grep -Fc '57939ce0a96bf42965fee5956528a456d0edfb879b8bd699bcbb4786d27b979d' src/chainparams.cpp)" = 2 && \
     git diff --check -- src/chainparams.cpp
+# Regtest alone omitted the vector indexed by CheckProofOfWork, causing an
+# out-of-bounds read on genesis. Initialize legacy regtest parameters only;
+# never change public network proof of work or validation rules.
+COPY maza_regtest_params.py /tmp/maza_regtest_params.py
+RUN python3 /tmp/maza_regtest_params.py src/chainparams.cpp && git diff --check -- src/chainparams.cpp
 RUN ./autogen.sh && ./configure --without-gui --with-incompatible-bdb --disable-tests --disable-bench --without-miniupnpc && \
     make -j"$BUILD_JOBS" && install -m 0755 src/mazad src/maza-cli /usr/local/bin/
 RUN groupadd -g 10001 lab && useradd -u 10001 -g 10001 -M lab
