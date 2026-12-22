@@ -31,18 +31,13 @@ _FLAGS = (
     "-rpcbind=127.0.0.1",
     "-testnet=1",
     "-isolatedtestnet=1",
-    "-notor=1",
-    "-i2p=0",
     "-listen=0",
-    "-upnp=0",
-    "-nobootstrap=1",
     "-snapshot=0",
     "-staking=0",
-    "-keypool=50",
-    "-txindex=1",
-    "-noseedurl=1",
-    "-onionseed=0",
-    "-dnsseed=0",
+    "-addressindex=1",
+    "-nosmsg=1",
+    "-rest=0",
+    "-printtoconsole=1",
 )
 _READ_METHODS = frozenset(
     ("getinfo", "testnetstatus", "getblockcount", "getblockhash", "getblock", "getbalance", "validateaddress")
@@ -153,7 +148,14 @@ class TriLab:
             raise LabError("TRI fixture is already running")
         self._output = self.output_path.open("ab", buffering=0)
         self.process = subprocess.Popen(
-            [str(self.binary), f"-datadir={self.root}", f"-conf={self.conf}", f"-rpcport={self.port}", *_FLAGS],
+            [
+                str(self.binary),
+                f"-datadir={self.root}",
+                f"-rpcport={self.port}",
+                "-rpcuser=lab",
+                f"-rpcpassword={self.password}",
+                *_FLAGS,
+            ],
             stdin=subprocess.DEVNULL,
             stdout=self._output,
             stderr=subprocess.STDOUT,
