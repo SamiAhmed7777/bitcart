@@ -18,14 +18,14 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from aiohttp import web
+from api.settings import Settings
+from tests.helper import create_store
+from tests.native.tri_lab import TriLab, require_isolated_namespace
 
 from api import constants
-from api.settings import Settings
 from daemons.tri_receive.ledger import NativeInvoices
 from daemons.tri_receive.node import NativeNode
 from daemons.tri_receive.service import WS_READY, create_app
-from tests.helper import create_store
-from tests.native.tri_lab import TriLab, require_isolated_namespace
 
 if TYPE_CHECKING:
     from httpx import AsyncClient
@@ -181,6 +181,9 @@ async def test_tri_native_checkout(client: AsyncClient, token: str, tri_funded_l
             headers={"Authorization": f"Bearer {token}"},
         )
         assert changed.status_code == 200, changed.text
+        precision = await client.post("/invoices", json={"price": "0.123456", "currency": "TRI", "store_id": store["id"]})
+        assert precision.status_code == 200, precision.text
+        assert Decimal(str(precision.json()["payments"][0]["amount"])) == Decimal("0.123456")
         created = await client.post("/invoices", json={"price": "1.000000", "currency": "TRI", "store_id": store["id"]})
         assert created.status_code == 200, created.text
         invoice = created.json()

@@ -4,16 +4,17 @@ from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock
 
-from bitcart import BTC, COINS, TRI, APIManager  # type: ignore[attr-defined]
-from fastapi import HTTPException
-
+from api.ext.moneyformat import currency_table
 from api.services.coins import CoinService
 from api.services.plugin_registry import PluginRegistry
 from api.settings import Settings
+from bitcart import BTC, COINS, TRI, APIManager  # type: ignore[attr-defined]
+from fastapi import HTTPException
 
 
 async def main() -> None:
     assert COINS["TRI"] is TRI and COINS["BTC"] is BTC
+    assert currency_table.get_divisibility("TRI") == 6
     assert type(APIManager({"TRI": ["native:fixture"]}).wallets["TRI"]["native:fixture"]) is TRI
     values = {"TRI_HOST": "127.0.0.1", "TRI_PORT": 19343, "TRI_LOGIN": "lab", "TRI_PASSWORD": "fixture"}
 
