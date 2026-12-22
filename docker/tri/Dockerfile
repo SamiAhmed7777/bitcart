@@ -20,8 +20,8 @@ FROM runtime AS acceptance
 USER root
 COPY .tri-docker-native/ /opt/tri-native/
 COPY tests/native/tri_lab.py tests/native/tri_daemon_container.py tests/native/
-RUN ldd /opt/tri-native/trianglesd | tee /tmp/ldd
+RUN touch tests/__init__.py tests/native/__init__.py
 ENV LD_LIBRARY_PATH="/opt/tri-native/lib" TRI_LAB_DAEMON=/opt/tri-native/trianglesd
-RUN ldd /opt/tri-native/trianglesd | grep -qv 'not found' && ! ldd /opt/tri-native/trianglesd | grep -q 'not found'
+RUN ldd /opt/tri-native/trianglesd > /tmp/linked && if grep -q 'not found' /tmp/linked; then exit 1; fi
 USER 10001:10001
 ENTRYPOINT ["python", "-m", "tests.native.tri_daemon_container"]

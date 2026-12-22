@@ -107,7 +107,7 @@ jobs:
           binary="$PWD/reference-isolated-classic/build/bin/trianglesd"
           cp "$binary" "$context/.tri-docker-native/trianglesd"
           ldd "$binary" > "$context/linked"
-          ! grep -q 'not found' "$context/linked"
+          if grep -q 'not found' "$context/linked"; then exit 1; fi
           awk '$2 == "=>" && $3 ~ /^\// {print $3}' "$context/linked" | sort -u | while read -r lib; do
             case "$(basename "$lib")" in libc.so.*|libm.so.*|libpthread.so.*|libdl.so.*|librt.so.*|ld-linux*) ;; *) cp -L "$lib" "$context/.tri-docker-native/lib/" ;; esac
           done
