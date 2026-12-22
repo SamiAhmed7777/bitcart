@@ -20,7 +20,7 @@ from sqlalchemy import Select, insert, select, update
 from sqlalchemy.orm import selectinload
 from starlette.datastructures import CommaSeparatedStrings
 
-from api import invoices, metrics, models, utils
+from api import constants, invoices, metrics, models, utils
 from api.constants import DEFAULT_SENDMAIL_SUBJECT
 from api.db import AsyncSession
 from api.exceptions import EmailSendError, ExchangeRateError, RendererUnavailableError
@@ -646,6 +646,30 @@ class InvoiceService(CRUDService[models.Invoice]):
         if confirmations >= method.required_confirmations:
             status = InvoiceStatus.COMPLETE
         await self.update_status(invoice, status, method, tx_hashes, sent_amount, tx_amounts=tx_amounts)
+
+    async def flag_completed_tri_reorg(
+        self,
+        invoice: models.Invoice,
+        method: models.PaymentMethod,
+        confirmations: int,
+        tx_hashes: list[str],
+        sent_amount: Decimal,
+        tx_amounts: dict[str, str],
+    ) -> None:
+        # Terminal reconciliation state: the original fulfillment and paid_date
+        # remain historical facts, and reconfirmation must not fulfill again.
+        if invoice.status != InvoiceStatus.COMPLETE or method.currency.lower() != "tri" or invoice.payment_id != method.id:
+            return
+        method.update(confirmations=min(confirmations, constants.get_max_confirmation_watch(method.currency)))
+        invoice.update(
+            status=InvoiceStatus.INVALID,
+            exception_status=InvoiceExceptionStatus.FAILED_CONFIRM,
+            tx_hashes=tx_hashes,
+            sent_amount=sent_amount,
+            tx_amounts=tx_amounts,
+        )
+        await self.session.commit()
+        await self.process_notifications(invoice)
 
     async def update_status(
         self,

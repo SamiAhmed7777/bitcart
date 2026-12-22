@@ -153,7 +153,9 @@ async def actual_worker(lab: CheckoutLab) -> AsyncGenerator[None, None]:
                 await asyncio.sleep(0.05)
 
 
-async def wait_status(client: AsyncClient, invoice_id: str, expected: str, amount: Decimal) -> dict[str, Any]:
+async def wait_status(
+    client: AsyncClient, invoice_id: str, expected: str, amount: Decimal, *, allow_complete: bool = False
+) -> dict[str, Any]:
     async with asyncio.timeout(30):
         while True:
             result = await client.get(f"/invoices/{invoice_id}")
@@ -161,7 +163,7 @@ async def wait_status(client: AsyncClient, invoice_id: str, expected: str, amoun
             observed = result.json()
             if observed["status"] == expected and Decimal(str(observed["sent_amount"] or 0)) == amount:
                 return observed
-            if expected != "complete":
+            if expected != "complete" and not allow_complete:
                 assert observed["status"] != "complete", observed
             await asyncio.sleep(0.25)
     raise AssertionError("No matching invoice state")
@@ -219,3 +221,17 @@ async def test_tri_native_checkout(client: AsyncClient, token: str, tri_funded_l
     await asyncio.to_thread(lab.node.restart)
     reread = await wait_status(client, invoice["id"], "complete", Decimal("1"))
     assert reread["tx_hashes"] == settled["tx_hashes"]
+
+    # Reorganize a completed invoice while no payment worker is running.
+    # Previously complete invoices were excluded from reconnect reconciliation.
+    await asyncio.to_thread(lab.node.fork, 2)
+    async with actual_worker(lab):
+        flagged = await wait_status(client, invoice["id"], "invalid", Decimal("0.25"), allow_complete=True)
+        assert flagged["exception_status"] == "failed_confirm"
+        assert flagged["tx_hashes"] == [first]
+        # A recovered payment is not a new order. Do not replay fulfillment.
+        await asyncio.to_thread(lab.node.mine, 2)
+        await asyncio.sleep(2)
+        result = await client.get(f"/invoices/{invoice['id']}")
+        assert result.status_code == 200, result.text
+        assert result.json()["status"] == "invalid"
