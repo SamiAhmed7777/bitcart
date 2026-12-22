@@ -24,9 +24,16 @@ and requires merchant review. Never replay paid-date or fulfillment when
 the receipt returns. Other currencies retain upstream behavior. The ledger
 fails closed if a fork crosses its original allocation anchor, and bounded
 catch-up does not report incomplete evidence as zero. One dedicated wallet,
-no mempool settlement or multi-merchant custody. Mainnet and Hive/MinotaurX
-validation, audited image references, official SDK release and Docker
-generator integration are outstanding; local compose is an inert template.
+no mempool settlement or multi-merchant custody.
+
+The production-node review image is built from the official Maza Core 0.16.4
+x86_64 release asset, verified by its published SHA-256 digest, on a pinned
+Ubuntu 24.04 base image. It runs as a dedicated non-root user, publishes no
+ports and refuses to start without an explicit configuration secret. CI builds
+and inspects this image without publishing or connecting it to a network.
+Independent mainnet synchronization and Hive/MinotaurX validation, an official
+SDK release and final Docker generator acceptance remain outstanding; local
+compose is an inert template.
 
 The candidate's native workflow is push-triggered only on the independent
 MAZA branch. It builds the pinned disposable native fixture and the

@@ -1,0 +1,61 @@
+name: MAZA Production Image Review
+
+on:
+  push:
+    branches: [integration/maza-sdk-prerequisite]
+    paths:
+      - ".github/workflows/maza-production-image-review.yml"
+      - "docker/maza/Dockerfile.node"
+      - "docker/maza/node-entrypoint.sh"
+  pull_request:
+    branches: [master]
+    paths:
+      - ".github/workflows/maza-production-image-review.yml"
+      - "docker/maza/Dockerfile.node"
+      - "docker/maza/node-entrypoint.sh"
+
+concurrency:
+  group: ${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  production-image:
+    name: production-image
+    if: github.repository == 'SamiAhmed7777/bitcart'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04]
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build pinned MAZA node candidate without publishing
+        run: docker build --platform linux/amd64 -f docker/maza/Dockerfile.node -t maza-node:review .
+      - name: Verify release identity and locked-down runtime contract
+        run: |
+          set -euo pipefail
+          version="$(docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges \
+            --entrypoint /usr/local/bin/mazad maza-node:review --version)"
+          grep -F "Maza Core Daemon version v0.16.4.0-11eb5b467" <<< "$version"
+          test "$(docker image inspect --format '{{.Config.User}}' maza-node:review)" = "10002:10002"
+          test "$(docker image inspect --format '{{json .Config.ExposedPorts}}' maza-node:review)" = "null"
+          test "$(docker image inspect --format '{{json .Config.Entrypoint}}' maza-node:review)" = \
+            '["/usr/local/bin/maza-node-entrypoint"]'
+      - name: Verify missing configuration fails closed
+        run: |
+          set +e
+          docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges maza-node:review
+          status="$?"
+          set -e
+          test "$status" -eq 64
