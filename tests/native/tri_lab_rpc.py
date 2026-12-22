@@ -1,0 +1,193 @@
+"""Authenticated test-only Bitcart TRI adapter. No production entry point."""
+
+import asyncio
+import hmac
+import json
+import sqlite3
+from collections.abc import Awaitable, Callable
+from contextlib import closing, suppress
+from decimal import Decimal
+from typing import Any
+
+from aiohttp import BasicAuth, web
+
+from tests.native.tri_lab import LabError, require_isolated_namespace
+from tests.native.tri_lab_invoices import LabInvoices
+
+WS_READY = web.AppKey("tri_rpc_ws_ready", asyncio.Event)
+_WS_CLIENTS = web.AppKey("tri_rpc_clients", set[web.WebSocketResponse])
+_LEDGER = web.AppKey("tri_ledger", LabInvoices)
+_AUTH = web.AppKey("tri_auth", bytes)
+
+
+class WalletUnavailable(RuntimeError):
+    pass
+
+
+class ProcedureUnavailable(RuntimeError):
+    pass
+
+
+@web.middleware
+async def guard(request: web.Request, handler: Callable[[web.Request], Awaitable[web.StreamResponse]]) -> web.StreamResponse:
+    require_isolated_namespace()
+    provided = request.headers.get("Authorization", "")
+    if request.remote != "127.0.0.1" or not hmac.compare_digest(provided.encode(), request.app[_AUTH]):
+        raise web.HTTPUnauthorized()
+    return await handler(request)
+
+
+def parse(body: dict[str, Any]) -> tuple[object, object, list[Any], dict[str, Any]]:
+    method = body.get("method")
+    params = body.get("params", [])
+    args: list[Any]
+    if isinstance(params, dict):
+        args, kwargs = [], params.copy()
+    elif isinstance(params, list):
+        args, kwargs = (params[:-1], params[-1].copy()) if params and isinstance(params[-1], dict) else (params, {})
+    else:
+        raise ValueError
+    selector = kwargs.pop("xpub", None)
+    if isinstance(selector, dict):
+        if set(selector) - {"xpub", "contract"} or selector.get("contract") is not None:
+            raise ValueError
+        selector = selector.get("xpub")
+    return method, selector, args, kwargs
+
+
+async def invoke(body: dict[str, Any], invoices: LabInvoices) -> Any:
+    method, selector, args, kwargs = parse(body)
+    if selector not in (None, invoices.alias):
+        raise WalletUnavailable
+    if method == "validatekey" and len(args) == 1 and not kwargs:
+        return isinstance(args[0], str) and args[0] == invoices.alias
+    if method not in ("add_request", "get_request", "recommended_fee"):
+        raise ProcedureUnavailable
+    if selector != invoices.alias:
+        raise WalletUnavailable
+    if method == "recommended_fee" and len(args) == 1 and not kwargs:
+        return None
+    if method == "get_request" and len(args) == 1 and not kwargs:
+        return await asyncio.to_thread(invoices.get, args[0])
+    if method == "add_request" and not args and set(kwargs) <= {"amount", "expiry", "memo", "force"}:
+        memo = kwargs.get("memo", "")
+        force = kwargs.get("force", False)
+        if not isinstance(memo, str) or len(memo) > 512 or type(force) is not bool:
+            raise ValueError
+        return await asyncio.to_thread(invoices.add, kwargs.get("amount"), kwargs.get("expiry"))
+    raise ValueError
+
+
+async def rpc(request: web.Request) -> web.Response:
+    req_id = None
+
+    def response(result: Any = None, error: tuple[int, str] | None = None) -> web.Response:
+        payload = {"result": result} if error is None else {"error": {"code": error[0], "message": error[1]}}
+        return web.json_response({"jsonrpc": "2.0", "id": req_id, **payload})
+
+    try:
+        body = await request.json(loads=lambda data: json.loads(data, parse_float=Decimal))
+        if not isinstance(body, dict):
+            raise ValueError
+        value = body.get("id")
+        if value is not None and type(value) not in (str, int):
+            raise ValueError
+        req_id = value
+        return response(await invoke(body, request.app[_LEDGER]))
+    except WalletUnavailable:
+        return response(error=(-32000, "Wallet not loaded"))
+    except ProcedureUnavailable:
+        return response(error=(-32601, "Procedure not found"))
+    except KeyError:
+        return response(error=(-32003, "Request not found"))
+    except (ValueError, TypeError):
+        return response(error=(-32602, "Invalid parameters"))
+    except (LabError, OSError, sqlite3.Error):
+        return response(error=(-32603, "Native evidence unavailable"))
+
+
+async def spec(_request: web.Request) -> web.Response:
+    return web.json_response(
+        {
+            "version": "0.1.0",
+            "exceptions": {
+                "-32000": {"exc_name": "WalletNotLoadedError", "docstring": "Wallet not loaded"},
+                "-32003": {"exc_name": "RequestNotFoundError", "docstring": "Request not found"},
+            },
+        }
+    )
+
+
+def snapshot(invoices: LabInvoices) -> list[dict[str, Any]]:
+    require_isolated_namespace()
+    invoices.chain.check()
+    with closing(sqlite3.connect(invoices.path)) as db:
+        ids = db.execute("SELECT id FROM invoices ORDER BY id LIMIT 33").fetchall()
+    if len(ids) > 32:
+        raise LabError("Too many disposable invoices for event scan")
+    return [invoices.get(invoice_id) for (invoice_id,) in ids]
+
+
+async def websocket(request: web.Request) -> web.WebSocketResponse:
+    ws = web.WebSocketResponse(heartbeat=10, max_msg_size=4096)
+    await ws.prepare(request)
+    invoices = request.app[_LEDGER]
+    peers = request.app[_WS_CLIENTS]
+    peers.add(ws)
+    request.app[WS_READY].set()
+    previous: dict[str, tuple[object, ...]] = {}
+    try:
+        while not ws.closed:
+            with suppress(TimeoutError):
+                await ws.receive(timeout=0.25)
+            if ws.closed:
+                break
+            try:
+                current = await asyncio.to_thread(snapshot, invoices)
+            except (LabError, OSError, sqlite3.Error):
+                continue  # Do not convert unavailable evidence to a zero-payment event.
+            for item in current:
+                key = item["request_id"]
+                evidence = (item["status"], item["sent_amount"], item["confirmations"], tuple(item["tx_amounts"].items()))
+                if previous.get(key) == evidence:
+                    continue
+                previous[key] = evidence
+                await ws.send_json(
+                    {
+                        "currency": "TRI",
+                        "wallet": invoices.alias,
+                        "updates": [
+                            {
+                                "event": "new_payment",
+                                "address": key,
+                                "status": item["status"],
+                                "status_str": {0: "Pending", 1: "Expired", 3: "Paid", 7: "Unconfirmed"}[item["status"]],
+                                "tx_hashes": item["tx_hashes"],
+                                "tx_amounts": item["tx_amounts"],
+                                "sent_amount": item["sent_amount"],
+                            }
+                        ],
+                    }
+                )
+    finally:
+        peers.discard(ws)
+        if not peers:
+            request.app[WS_READY].clear()
+        await ws.close()
+    return ws
+
+
+def create_app(invoices: LabInvoices, login: str, password: str) -> web.Application:
+    require_isolated_namespace()
+    invoices.chain.check()
+    if not login.isascii() or not login.isalnum() or len(password) < 32 or not password.isascii() or not password.isalnum():
+        raise ValueError("Explicit disposable-only credentials required")
+    app = web.Application(middlewares=[guard], client_max_size=32 * 1024)
+    app[_AUTH] = BasicAuth(login, password).encode().encode()
+    app[_LEDGER] = invoices
+    app[_WS_CLIENTS] = set()
+    app[WS_READY] = asyncio.Event()
+    app.router.add_post("/", rpc)
+    app.router.add_get("/spec", spec)
+    app.router.add_get("/ws", websocket)
+    return app

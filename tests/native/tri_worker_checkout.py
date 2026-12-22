@@ -1,0 +1,154 @@
+"""Explicit isolated test through Bitcart's actual API and worker."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import secrets
+import signal
+import sys
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from decimal import Decimal
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import pytest
+from aiohttp import web
+
+from api.settings import Settings
+from tests.helper import create_store
+from tests.native.tri_lab import TriLab, require_isolated_namespace
+from tests.native.tri_lab_invoices import LabInvoices
+from tests.native.tri_lab_rpc import WS_READY, create_app
+
+if TYPE_CHECKING:
+    from httpx import AsyncClient
+
+pytestmark = pytest.mark.anyio
+
+
+@dataclass(frozen=True)
+class CheckoutLab:
+    node: TriLab
+    app: web.Application
+    port: int
+    login: str
+    password: str
+
+    async def wait_for_worker(self, process: asyncio.subprocess.Process) -> None:
+        async with asyncio.timeout(15):
+            while not self.app[WS_READY].is_set():
+                assert process.returncode is None, "Bitcart worker exited before connecting"
+                await asyncio.sleep(0.1)
+
+
+@pytest.fixture(scope="session")
+async def tri_funded_lab(anyio_backend: tuple[str, dict[str, Any]]) -> AsyncIterator[CheckoutLab]:
+    require_isolated_namespace()
+    executable = Path(os.environ["TRI_LAB_DAEMON"])
+    node = await asyncio.to_thread(TriLab, executable)
+    runner = None
+    try:
+        await asyncio.to_thread(node.start)
+        await asyncio.to_thread(node.mine, 24)
+        assert node.read("getbalance") >= 2
+        login = "trilab"
+        password = secrets.token_hex(32)
+        invoices = await asyncio.to_thread(LabInvoices, node)
+        app = create_app(invoices, login, password)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        await web.TCPSite(runner, "127.0.0.1", 0).start()
+        ((_, port),) = runner.addresses
+        yield CheckoutLab(node, app, port, login, password)
+    finally:
+        if runner is not None:
+            await runner.cleanup()
+        await asyncio.to_thread(node.close)
+
+
+@pytest.fixture(scope="session")
+def settings(tmp_path_factory: pytest.TempPathFactory, renderer_socket: str, tri_funded_lab: CheckoutLab) -> Settings:
+    os.environ.update(
+        BITCART_ENV="testing",
+        BITCART_CRYPTOS="tri",
+        TRI_HOST="127.0.0.1",
+        TRI_PORT=str(tri_funded_lab.port),
+        TRI_LOGIN=tri_funded_lab.login,
+        TRI_PASSWORD=tri_funded_lab.password,
+        TRI_NETWORK="testnet",
+        TRI_LIGHTNING="false",
+        BITCART_DATADIR=str(tmp_path_factory.mktemp("tri-data")),
+        RENDERER_SOCKET=renderer_socket,
+        RENDERER_TIMEOUT="5",
+    )
+    return Settings()
+
+
+@asynccontextmanager
+async def actual_worker(lab: CheckoutLab) -> AsyncGenerator[None, None]:
+    process = await asyncio.create_subprocess_exec(sys.executable, "worker.py")
+    try:
+        await lab.wait_for_worker(process)
+        yield
+    finally:
+        if process.returncode is None:
+            process.send_signal(signal.SIGINT)
+        try:
+            await asyncio.wait_for(process.wait(), 10)
+        except TimeoutError:
+            process.kill()
+            await asyncio.wait_for(process.wait(), 5)
+            raise
+        async with asyncio.timeout(10):
+            while lab.app[WS_READY].is_set():
+                await asyncio.sleep(0.05)
+
+
+async def wait_status(client: AsyncClient, invoice_id: str, expected: str, amount: Decimal) -> dict[str, Any]:
+    async with asyncio.timeout(30):
+        while True:
+            result = await client.get(f"/invoices/{invoice_id}")
+            assert result.status_code == 200, result.text
+            observed = result.json()
+            if observed["status"] == expected and Decimal(str(observed["sent_amount"] or 0)) == amount:
+                return observed
+            if expected != "complete":
+                assert observed["status"] != "complete", observed
+            await asyncio.sleep(0.25)
+    raise AssertionError("No matching invoice state")
+
+
+async def test_tri_native_checkout(client: AsyncClient, token: str, tri_funded_lab: CheckoutLab) -> None:
+    lab = tri_funded_lab
+    async with actual_worker(lab):
+        store = await create_store(client, token, custom_wallet_attrs={"currency": "tri", "xpub": LabInvoices.alias})
+        changed = await client.patch(
+            f"/stores/{store['id']}/checkout_settings",
+            json={"transaction_speed": 2, "underpaid_percentage": 0, "include_network_fee": False},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert changed.status_code == 200, changed.text
+        created = await client.post("/invoices", json={"price": "1.000000", "currency": "TRI", "store_id": store["id"]})
+        assert created.status_code == 200, created.text
+        invoice = created.json()
+        assert invoice["status"] == "pending" and len(invoice["payments"]) == 1
+        method = invoice["payments"][0]
+        assert method["currency"].lower() == "tri"
+        assert Decimal(str(method["amount"])) == Decimal("1.000000")
+        address = method["payment_address"]
+        first = await asyncio.to_thread(lab.node.fund, address, Decimal("0.25"))
+        await asyncio.to_thread(lab.node.mine, 2)
+        await wait_status(client, invoice["id"], "pending", Decimal("0.25"))
+
+    # The second receipt appears while the real worker is down. It must recover it after reconnect.
+    second = await asyncio.to_thread(lab.node.fund, address, Decimal("0.75"))
+    await asyncio.to_thread(lab.node.mine, 2)
+    async with actual_worker(lab):
+        settled = await wait_status(client, invoice["id"], "complete", Decimal("1"))
+        assert len(settled["tx_hashes"]) == 2 and set(settled["tx_hashes"]) == {first, second}
+        await asyncio.to_thread(lab.node.mine, 2)
+        reread = await wait_status(client, invoice["id"], "complete", Decimal("1"))
+        assert reread["tx_hashes"] == settled["tx_hashes"]
