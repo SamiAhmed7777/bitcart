@@ -65,20 +65,27 @@ def rpc(node, method, *args):
     )
     if result.returncode:
         raise RuntimeError(f"Native read RPC not ready: {method}")
-    raw = result.stdout.strip()
-    return raw if method == "getblockhash" else json.loads(raw)
+    # Classic's standalone CLI serializes every result as JSON, including
+    # string results. Treating getblockhash as bare stdout compares the
+    # enclosing quotation marks as part of the chain identity.
+    value = json.loads(result.stdout)
+    if method == "getblockhash":
+        assert isinstance(value, str) and len(value) == 64 and all(
+            char in "0123456789abcdef" for char in value
+        ), "Malformed native block hash"
+    return value
 
 
 def sample(node):
     chain = rpc(node, "getblockchaininfo")
-    assert chain["chain"] == "main"
-    assert rpc(node, "getblockhash", 0) == GENESIS
-    assert chain["forcestaking"] is False
-    assert type(chain["initialblockdownload"]) is bool
-    assert type(chain["blocks"]) is int and chain["blocks"] >= 0
-    assert chain["headers"] == chain["blocks"]
+    assert chain["chain"] == "main", "Unexpected native chain name"
+    assert rpc(node, "getblockhash", 0) == GENESIS, "Unexpected native genesis"
+    assert chain["forcestaking"] is False, "Forced staking must be disabled"
+    assert type(chain["initialblockdownload"]) is bool, "Missing native IBD state"
+    assert type(chain["blocks"]) is int and chain["blocks"] >= 0, "Invalid native height"
+    assert chain["headers"] == chain["blocks"], "Unexpected Classic header height"
     staking = rpc(node, "getstakinginfo")
-    assert staking["enabled"] is False and staking["staking"] is False
+    assert staking["enabled"] is False and staking["staking"] is False, "Staking must be disabled"
     peers = rpc(node, "getpeerinfo")
     now = time.time()
     outbound = [
