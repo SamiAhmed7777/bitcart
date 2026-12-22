@@ -1,0 +1,33 @@
+# syntax=docker/dockerfile:1.7
+
+ARG UBUNTU_IMAGE=ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+
+FROM ${UBUNTU_IMAGE} AS release
+ARG TARGETARCH
+RUN test "${TARGETARCH}" = "amd64"
+ADD --checksum=sha256:961fdf6a611e940044bdecceedf9db445a9e1c8167750b5d23bf0f6536eaca45 \
+    https://github.com/MazaCoin/maza/releases/download/0.16.4/maza-0.16.4-x86_64-linux-gnu.tar.gz \
+    /tmp/maza.tar.gz
+RUN mkdir /out \
+    && tar -xzf /tmp/maza.tar.gz -C /tmp \
+    && install -m 0755 /tmp/maza-0.16.4/bin/mazad /out/mazad \
+    && install -m 0755 /tmp/maza-0.16.4/bin/maza-cli /out/maza-cli \
+    && install -m 0755 /tmp/maza-0.16.4/bin/test_maza /out/test_maza
+
+FROM ${UBUNTU_IMAGE} AS validation
+RUN groupadd --gid 10002 maza \
+    && useradd --uid 10002 --gid 10002 --no-create-home --home-dir /tmp maza
+COPY --from=release /out/test_maza /usr/local/bin/test_maza
+USER 10002:10002
+ENTRYPOINT ["/usr/local/bin/test_maza"]
+
+FROM ${UBUNTU_IMAGE} AS node
+RUN groupadd --gid 10002 maza \
+    && useradd --uid 10002 --gid 10002 --no-create-home --home-dir /data maza \
+    && install -d -o maza -g maza -m 0700 /data
+COPY --from=release /out/mazad /out/maza-cli /usr/local/bin/
+COPY --chmod=0755 docker/maza/node-entrypoint.sh /usr/local/bin/maza-node-entrypoint
+ENV MAZA_DATA_DIR=/data MAZA_NODE_CONFIG_FILE=/run/secrets/maza-node-config
+USER 10002:10002
+VOLUME ["/data"]
+ENTRYPOINT ["/usr/local/bin/maza-node-entrypoint"]

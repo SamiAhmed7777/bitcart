@@ -1,0 +1,92 @@
+name: MAZA Native Checkout Lab
+
+on:
+  push:
+    branches: [integration/maza-sdk-prerequisite]
+
+concurrency:
+  group: ${{ github.workflow_ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  native-lab:
+    name: native-lab
+    if: github.repository == 'SamiAhmed7777/bitcart'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04]
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        with:
+          version: "0.13.15"
+          enable-cache: false
+      - name: Install isolated worker dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y iproute2 util-linux postgresql postgresql-client libpq-dev redis-server
+      - name: Build pinned MAZA fixture and extract executables and linked libraries
+        run: |
+          set -euo pipefail
+          docker build -f tests/native/Dockerfile.maza -t bitcart-maza-native:lab tests/native
+          mkdir -p .maza-test-native/lib
+          container="$(docker create --network none bitcart-maza-native:lab)"
+          trap 'docker rm "$container" >/dev/null' EXIT
+          for binary in mazad maza-cli; do
+            docker cp "$container:/usr/local/bin/$binary" ".maza-test-native/$binary"
+            docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges \
+              --entrypoint ldd bitcart-maza-native:lab "/usr/local/bin/$binary"
+          done > .maza-test-native/linked
+          if grep -q 'not found' .maza-test-native/linked; then exit 1; fi
+          awk '$2 == "=>" && $3 ~ /^\// {print $3}' .maza-test-native/linked | sort -u | while read -r lib; do
+            case "$(basename "$lib")" in libc.so.*|libm.so.*|libpthread.so.*|libdl.so.*|librt.so.*|ld-linux*) ;;
+              *) docker cp -L "$container:$lib" ".maza-test-native/lib/" ;;
+            esac
+          done
+      - name: Build packaged MAZA receive daemon and run isolated Docker acceptance
+        run: |
+          set -euo pipefail
+          context="$(mktemp -d)"
+          trap 'rm -rf "$context"' EXIT
+          mkdir -p "$context/daemons" "$context/tests/native"
+          cp -r daemons/maza_receive "$context/daemons/"
+          cp -r .maza-test-native "$context/.maza-docker-native"
+          cp tests/native/maza_lab.py tests/native/maza_daemon_container.py "$context/tests/native/"
+          docker build --target runtime -f docker/maza/Dockerfile -t maza-receive:review "$context"
+          docker build --target acceptance -f docker/maza/Dockerfile -t maza-receive:acceptance "$context"
+          docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges maza-receive:acceptance
+      - name: Prepare locked API, worker, and renderer before isolation
+        run: |
+          set -euo pipefail
+          wheel="tests/native/vendor/bitcart-1.19.5.0+maza.1-py3-none-any.whl"
+          echo "58f86959f4a2b9f48acf57d6476c687af1d922c3c74c53a3bc22283e59e876ef  $wheel" | sha256sum -c -
+          uv add --group web --no-sync "./$wheel"
+          uv lock --check
+          uv sync --frozen --no-dev --group web --group otel --group test
+          uv run --no-sync python -c 'from importlib.metadata import version; assert version("bitcart") == "1.19.5.0+maza.1"'
+          cargo build --locked --quiet --manifest-path renderer/Cargo.toml
+      - name: Run actual Bitcart API and worker against disposable funded MAZA regtest
+        run: |
+          set -euo pipefail
+          sudo unshare --net -- bash -ceu '
+            ip link set lo up
+            test "$(ip -o link show | wc -l)" -eq 1
+            cd "$1"
+            exec runuser -u "$2" -- env MAZA_LAB_DAEMON="$3" MAZA_NATIVE_LIBS="$4" bash tests/native/run_maza_worker_checkout.sh
+          ' _ "$PWD" "$(id -un)" "$PWD/.maza-test-native/mazad" "$PWD/.maza-test-native/lib"

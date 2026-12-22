@@ -1,0 +1,64 @@
+# Review template only. No host ports, no default credentials, no auto-start.
+# The operator must supply an audited, pinned Maza Core node image, configured
+# dedicated wallet and private Bitcart network; do not use the isolated CI binary.
+services:
+  maza-node:
+    image: ${MAZA_NODE_IMAGE:?provide pinned Maza Core node image}
+    profiles: [maza]
+    networks: [bitcart-private]
+    expose: ["5013"]
+    user: "10002:10002"
+    read_only: true
+    tmpfs: ["/tmp:rw,nosuid,nodev"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      MAZA_NODE_CONFIG_FILE: /run/secrets/maza-node-config
+    secrets: [maza-node-config]
+    volumes:
+      - maza-node-data:/data
+    restart: "no"
+  maza-receive:
+    build:
+      context: ../..
+      dockerfile: docker/maza/Dockerfile
+      target: runtime
+    profiles: [maza]
+    network_mode: service:maza-node
+    depends_on: [maza-node]
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      MAZA_NETWORK: ${MAZA_NETWORK:?explicit supported network}
+      MAZA_HOST: "0.0.0.0"
+      MAZA_RPC_CIDR: ${MAZA_RPC_CIDR:?private Bitcart CIDR}
+      MAZA_NATIVE_RPC_PORT: ${MAZA_NATIVE_RPC_PORT:?native RPC on shared loopback}
+      MAZA_WALLET_ALIAS: ${MAZA_WALLET_ALIAS:?dedicated wallet alias}
+      MAZA_LOGIN_FILE: /run/secrets/maza-login
+      MAZA_PASSWORD_FILE: /run/secrets/maza-password
+      MAZA_NATIVE_LOGIN_FILE: /run/secrets/maza-native-login
+      MAZA_NATIVE_PASSWORD_FILE: /run/secrets/maza-native-password
+    volumes:
+      - maza-receipts:/data
+    secrets: [maza-login, maza-password, maza-native-login, maza-native-password]
+    restart: "no"
+networks:
+  bitcart-private:
+    external: true
+    name: ${BITCART_PRIVATE_NETWORK:?name of existing private network}
+volumes:
+  maza-node-data:
+  maza-receipts:
+secrets:
+  maza-node-config:
+    file: ${MAZA_NODE_CONFIG_FILE:?provide dedicated node RPC configuration}
+  maza-login:
+    file: ${MAZA_LOGIN_FILE:?}
+  maza-password:
+    file: ${MAZA_PASSWORD_FILE:?}
+  maza-native-login:
+    file: ${MAZA_NATIVE_LOGIN_FILE:?}
+  maza-native-password:
+    file: ${MAZA_NATIVE_PASSWORD_FILE:?}

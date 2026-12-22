@@ -1,0 +1,39 @@
+name: MAZA Connected Sync Review
+
+on:
+  push:
+    branches: [integration/maza-sdk-prerequisite]
+    paths:
+      - ".github/workflows/maza-connected-sync-review.yml"
+      - "tests/native/run_maza_connected_sync.sh"
+
+concurrency:
+  group: ${{ github.workflow_ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  connected-full-review:
+    name: connected-full-review
+    if: github.repository == 'SamiAhmed7777/bitcart' && github.event_name == 'push'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 265
+
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04]
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the pinned released node without publishing
+        run: docker build --platform linux/amd64 --target node -f docker/maza/Dockerfile.node -t maza-node:review .
+      - name: Check two disposable wallet-disabled mainnet nodes through current tips
+        run: bash tests/native/run_maza_connected_sync.sh full

@@ -1,0 +1,81 @@
+name: MAZA Production Image Review
+
+on:
+  push:
+    branches: [integration/maza-sdk-prerequisite]
+    paths:
+      - ".github/workflows/maza-production-image-review.yml"
+      - "docker/maza/Dockerfile.node"
+      - "docker/maza/node-entrypoint.sh"
+      - "docker/maza/Dockerfile"
+      - "daemons/maza_receive/**"
+      - "tests/native/run_maza_production_offline.sh"
+  pull_request:
+    branches: [master]
+    paths:
+      - ".github/workflows/maza-production-image-review.yml"
+      - "docker/maza/Dockerfile.node"
+      - "docker/maza/node-entrypoint.sh"
+      - "docker/maza/Dockerfile"
+      - "daemons/maza_receive/**"
+      - "tests/native/run_maza_production_offline.sh"
+
+concurrency:
+  group: ${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  production-image:
+    name: production-image
+    if: github.repository == 'SamiAhmed7777/bitcart'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04]
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build pinned MAZA node candidate without publishing
+        run: docker build --platform linux/amd64 --target node -f docker/maza/Dockerfile.node -t maza-node:review .
+      - name: Run the released passing difficulty and proof validation tests offline
+        run: |
+          docker build --platform linux/amd64 --target validation -f docker/maza/Dockerfile.node -t maza-node:validation .
+          docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges \
+            maza-node:validation --run_test=blockchain_difficulty_tests --log_level=test_suite
+          docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges \
+            maza-node:validation --run_test=pow_tests/get_next_work_pow_limit --log_level=test_suite
+          docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges \
+            maza-node:validation --run_test=pow_tests/GetBlockProofEquivalentTime_test --log_level=test_suite
+      - name: Verify release identity and locked-down runtime contract
+        run: |
+          set -euo pipefail
+          version="$(docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges \
+            --entrypoint /usr/local/bin/mazad maza-node:review --version)"
+          grep -F "Maza Core Daemon version v0.16.4.0-11eb5b467" <<< "$version"
+          test "$(docker image inspect --format '{{.Config.User}}' maza-node:review)" = "10002:10002"
+          test "$(docker image inspect --format '{{json .Config.ExposedPorts}}' maza-node:review)" = "null"
+          test "$(docker image inspect --format '{{json .Config.Entrypoint}}' maza-node:review)" = \
+            '["/usr/local/bin/maza-node-entrypoint"]'
+      - name: Verify missing configuration fails closed
+        run: |
+          set +e
+          docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges maza-node:review
+          status="$?"
+          set -e
+          test "$status" -eq 64
+
+      - name: Build the packaged receive adapter runtime without publishing
+        run: docker build --target runtime -f docker/maza/Dockerfile -t maza-receive:review .
+      - name: Verify wallet-disabled released node and adapter preflight offline
+        run: bash tests/native/run_maza_production_offline.sh
