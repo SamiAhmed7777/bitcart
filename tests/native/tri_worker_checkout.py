@@ -7,6 +7,7 @@ import os
 import secrets
 import signal
 import sys
+import tempfile
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -67,6 +68,35 @@ async def tri_funded_lab(anyio_backend: tuple[str, dict[str, Any]]) -> AsyncIter
         if runner is not None:
             await runner.cleanup()
         await asyncio.to_thread(node.close)
+
+
+@pytest.fixture(scope="session")
+async def renderer_socket(anyio_backend: tuple[str, dict[str, Any]]) -> AsyncIterator[str]:
+    # CI builds this exact renderer before closing the lab's network namespace.
+    require_isolated_namespace()
+    executable = Path("renderer/target/debug/bitcart-renderer").resolve()
+    if not executable.is_file() or not os.access(executable, os.X_OK):
+        raise RuntimeError("The isolated TRI checkout needs the prebuilt Bitcart renderer")
+    with tempfile.TemporaryDirectory(prefix="tri-renderer-") as directory:
+        destination = str(Path(directory) / "renderer.sock")
+        process = await asyncio.create_subprocess_exec(
+            str(executable), env={**os.environ, "RENDERER_SOCKET": destination, "RENDERER_WORKERS": "1"}
+        )
+        try:
+            async with asyncio.timeout(10):
+                while not Path(destination).is_socket():
+                    if process.returncode is not None:
+                        raise RuntimeError("Bitcart renderer exited before opening its socket")
+                    await asyncio.sleep(0.02)
+            yield destination
+        finally:
+            if process.returncode is None:
+                process.terminate()
+            try:
+                await asyncio.wait_for(process.wait(), timeout=5)
+            except TimeoutError:
+                process.kill()
+                await process.wait()
 
 
 @pytest.fixture(scope="session")
