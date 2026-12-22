@@ -55,6 +55,25 @@ def parse(body: dict[str, Any]) -> tuple[object, object, list[Any], dict[str, An
     return method, selector, args, kwargs
 
 
+def recommended_fee(args: list[Any], kwargs: dict[str, Any]) -> None:
+    if len(args) != 1 or kwargs:
+        raise ValueError
+    return None
+
+
+def native_balance(invoices: LabInvoices, args: list[Any], kwargs: dict[str, Any]) -> dict[str, str]:
+    if args or kwargs:
+        raise ValueError
+    invoices.chain.check()
+    balance = invoices.chain.read("getbalance")
+    if isinstance(balance, bool) or not isinstance(balance, str | int | Decimal):
+        raise LabError("Malformed native balance")
+    confirmed = Decimal(balance)
+    if not confirmed.is_finite() or confirmed < 0 or confirmed > 2_222_222:
+        raise LabError("Native balance outside the disposable chain bound")
+    return {"confirmed": str(confirmed), "unconfirmed": "0", "unmatured": "0"}
+
+
 async def invoke(body: dict[str, Any], invoices: LabInvoices) -> Any:
     method, selector, args, kwargs = parse(body)
     if selector not in (None, invoices.alias):
@@ -64,22 +83,11 @@ async def invoke(body: dict[str, Any], invoices: LabInvoices) -> Any:
     if method not in ("add_request", "get_request", "getbalance", "recommended_fee"):
         raise ProcedureUnavailable
     if method == "recommended_fee":
-        if selector not in (None, invoices.alias):
-            raise WalletUnavailable
-        if len(args) == 1 and not kwargs:
-            return None
-        raise ValueError
+        return recommended_fee(args, kwargs)
     if selector != invoices.alias:
         raise WalletUnavailable
-    if method == "getbalance" and not args and not kwargs:
-        invoices.chain.check()
-        balance = invoices.chain.read("getbalance")
-        if isinstance(balance, bool) or not isinstance(balance, str | int | Decimal):
-            raise LabError("Malformed native balance")
-        confirmed = Decimal(balance)
-        if not confirmed.is_finite() or confirmed < 0 or confirmed > 2_222_222:
-            raise LabError("Native balance outside the disposable chain bound")
-        return {"confirmed": str(confirmed), "unconfirmed": "0", "unmatured": "0"}
+    if method == "getbalance":
+        return native_balance(invoices, args, kwargs)
     if method == "get_request" and len(args) == 1 and not kwargs:
         return await asyncio.to_thread(invoices.get, args[0])
     if method == "add_request" and not args and set(kwargs) <= {"amount", "expiry", "memo", "force"}:
