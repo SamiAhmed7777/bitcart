@@ -38,6 +38,7 @@ class MazaLab:
         self.common = ["-regtest=1", f"-datadir={self.root}", f"-conf={self.conf}", f"-rpcport={self.port}"]
         self.proc: subprocess.Popen[bytes] | None = None
         self.miner: str | None = None
+        self.invalidated: set[str] = set()
         self.rpc = NativeNode(self.root, "regtest", self.port, "lab", self.password)
         self.native_env = dict(os.environ)
         if libraries := os.environ.get("MAZA_NATIVE_LIBS"):
@@ -99,7 +100,22 @@ class MazaLab:
         self.identity()
         if self.miner is None:
             raise RuntimeError("No fixture mining address")
-        assert len(json.loads(self.invoke("generatetoaddress", str(n), self.miner))) == n
+        if n <= 0:
+            raise ValueError("Fixture must mine at least one block")
+        height = int(self.invoke("getblockcount"))
+        try:
+            hashes = json.loads(self.invoke("generatetoaddress", str(n), self.miner))
+        except subprocess.CalledProcessError as exc:
+            # Preserve the native rejection reason, which generatetoaddress masks.
+            # All native stdout here belongs to the loopback-only disposable fixture.
+            with (self.root / "daemon.log").open("rb") as log:
+                log.seek(max(0, log.seek(0, os.SEEK_END) - 16384))
+                tail = log.read().decode(errors="replace").replace(self.password, "[redacted]")
+            raise RuntimeError(f"Native fixture block generation failed:\n{tail}") from exc
+        assert len(hashes) == n and len(set(hashes)) == n
+        assert self.invalidated.isdisjoint(hashes), "Replacement reused an invalidated block"
+        assert int(self.invoke("getblockcount")) == height + n
+        assert self.invoke("getblockhash", str(height + n)) == hashes[-1]
 
     def fund(self, address: str, amount: Decimal) -> str:
         self.identity()
@@ -111,8 +127,19 @@ class MazaLab:
         self.identity()
         height = int(self.invoke("getblockcount"))
         assert 0 < depth <= height
-        self.invoke("invalidateblock", self.invoke("getblockhash", str(height - depth + 1)))
+        disconnected = [self.invoke("getblockhash", str(h)) for h in range(height - depth + 1, height + 1)]
+        self.invoke("invalidateblock", disconnected[0])
         assert int(self.invoke("getblockcount")) == height - depth
+        self.invalidated.update(disconnected)
+
+        # generateBlocks resets its extra nonce on each RPC call. In this fast
+        # fixture, identical coinbase script, transactions and timestamp can
+        # recreate an invalidated hash. A fresh wallet-owned coinbase script
+        # makes the replacement branch distinct without loosening validation.
+        replacement_miner = self.invoke("getnewaddress", "", "legacy")
+        assert replacement_miner != self.miner
+        assert self.read("validateaddress", replacement_miner)["ismine"] is True
+        self.miner = replacement_miner
 
     def stop(self) -> None:
         if self.proc is not None and self.proc.poll() is None:

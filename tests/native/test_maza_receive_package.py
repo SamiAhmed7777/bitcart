@@ -1,4 +1,5 @@
 import asyncio
+import json
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,7 @@ from daemons.maza_receive import ledger
 from daemons.maza_receive.ledger import NativeInvoices, _payment_script
 from daemons.maza_receive.node import NativeError
 from daemons.maza_receive.service import create_app
+from tests.native.maza_lab import MazaLab
 
 ADDRESS = "yMyhi9ZraMHfAeKMXvBZJ7Kt9ovbChQ6Nv"
 
@@ -142,3 +144,37 @@ def test_receive_rpc_auth_spending_and_events(tmp_path: Path) -> None:
             await runner.cleanup()
 
     asyncio.run(exercise())
+
+
+def test_fixture_remines_distinct_branch(monkeypatch: pytest.MonkeyPatch) -> None:
+    # No executable, node, or network is used by this fixture-driver unit test.
+    lab = MazaLab.__new__(MazaLab)
+    lab.miner = "original-miner"
+    lab.invalidated = set()
+    active = ["genesis", "surviving", "old-payment", "old-confirmation"]
+    monkeypatch.setattr(lab, "identity", lambda: None)
+    monkeypatch.setattr(lab, "read", lambda *_: {"ismine": True})
+
+    def invoke(method: str, *args: str) -> str:
+        if method == "getblockcount":
+            return str(len(active) - 1)
+        if method == "getblockhash":
+            return active[int(args[0])]
+        if method == "invalidateblock":
+            del active[active.index(args[0]) :]
+            return ""
+        if method == "getnewaddress":
+            return "replacement-miner"
+        if method == "generatetoaddress":
+            assert args == ("2", "replacement-miner")
+            blocks = ["replacement-payment", "replacement-confirmation"]
+            active.extend(blocks)
+            return json.dumps(blocks)
+        raise AssertionError(method)
+
+    monkeypatch.setattr(lab, "invoke", invoke)
+    lab.fork(2)
+    assert lab.invalidated == {"old-payment", "old-confirmation"}
+    assert lab.miner == "replacement-miner"
+    lab.mine(2)
+    assert active == ["genesis", "surviving", "replacement-payment", "replacement-confirmation"]

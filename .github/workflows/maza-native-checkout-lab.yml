@@ -5,8 +5,8 @@ on:
     branches: [integration/maza-sdk-prerequisite]
 
 concurrency:
-  group: ${{ github.workflow_ref }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow_ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
