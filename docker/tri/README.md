@@ -107,3 +107,14 @@ observed outbound peers. A fresh full-height agreement and packaged adapter
 preflight on both nodes are required to pass. A prefix by itself is not a
 full sync proof; the 90-minute bound can expose peer or runner limitations.
 This does not change consensus or establish official support.
+
+## Verified policy inputs
+
+- Six decimal places; mainnet P2PKH version 65; `Triangles:` URI; merchant quote
+  limit 2,222,222 TRI. See https://github.com/SamiAhmed7777/triangles-sdk.
+- Other address types and test networks are explicitly not enabled in this policy.
+- Classic's older RPC `getnewaddress` accepts no arguments.
+- Verbose block output omits script hex, so payments are matched against the
+  decoded P2PKH assembly.
+- Mainnet and testnet share a genesis, so wrong-network rejection cannot rely on
+  the genesis hash alone.
