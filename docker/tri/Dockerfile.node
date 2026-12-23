@@ -1,0 +1,50 @@
+# syntax=docker/dockerfile:1.7
+# Review-only, source-pinned production build; not the isolated fixture daemon.
+ARG UBUNTU_IMAGE=ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+
+FROM ${UBUNTU_IMAGE} AS build
+ARG TARGETARCH
+ARG SOURCE_DATE_EPOCH
+RUN test "${TARGETARCH}" = amd64 && test -n "${SOURCE_DATE_EPOCH}"
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    build-essential cmake ninja-build git ca-certificates autoconf automake libtool pkg-config \
+    libboost-all-dev libssl-dev libdb5.3++-dev libleveldb-dev libevent-dev zlib1g-dev \
+    librocksdb-dev libsqlite3-dev libsnappy-dev liblz4-dev liblzma-dev libzstd-dev \
+    && rm -rf /var/lib/apt/lists/*
+# The workflow verifies the immutable Classic SHA and recursive submodule state
+# before copying the checkout into this dedicated build context.
+COPY classic/ /src/
+WORKDIR /src
+RUN NPROC=2 LIBEVENT_DIR=/usr OPENSSL_DIR=/usr ZLIB_DIR=/usr bash src/tor/build-libtor.sh \
+    && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_QT=OFF \
+       -DBUILD_DAEMON=ON -DBUILD_CLI=ON -DBUILD_TESTS=OFF -DUSE_UPNP=OFF \
+       -DUSE_TOR_EMBEDDED=ON -DENABLE_ISOLATED_TESTNET=OFF \
+    && cmake --build build --parallel 2
+RUN mkdir -p /out/bin /out/lib \
+    && install -m 0755 build/bin/trianglesd build/bin/triangles-cli /out/bin/ \
+    && ldd /out/bin/trianglesd /out/bin/triangles-cli > /tmp/linked \
+    && ! grep -q 'not found' /tmp/linked \
+    && awk '$2 == "=>" && $3 ~ /^\// {print $3}' /tmp/linked | sort -u | while read -r lib; do \
+        case "$(basename "$lib")" in \
+          libc.so.*|libm.so.*|libpthread.so.*|libdl.so.*|librt.so.*|ld-linux*) ;; \
+          *) cp -L "$lib" /out/lib/ ;; \
+        esac; \
+       done
+
+FROM ${UBUNTU_IMAGE} AS node
+LABEL org.opencontainers.image.source="https://github.com/SamiAhmed7777/triangles_v5" \
+      org.opencontainers.image.revision="96ae2a8078f739b6991d2f0b7f27de81f127647a"
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10002 tri \
+    && useradd --uid 10002 --gid 10002 --no-create-home --home-dir /data tri \
+    && install -d -o tri -g tri -m 0700 /data
+COPY --from=build /out/bin/ /usr/local/bin/
+COPY --from=build /out/lib/ /opt/tri-native/lib/
+COPY --chmod=0755 docker/tri/node-entrypoint.sh /usr/local/bin/tri-node-entrypoint
+ENV HOME=/data LD_LIBRARY_PATH=/opt/tri-native/lib TRI_NODE_CONFIG_FILE=/run/secrets/tri-node-config
+RUN ldd /usr/local/bin/trianglesd /usr/local/bin/triangles-cli > /tmp/linked \
+    && ! grep -q 'not found' /tmp/linked && rm /tmp/linked
+USER 10002:10002
+VOLUME ["/data"]
+ENTRYPOINT ["/usr/local/bin/tri-node-entrypoint"]

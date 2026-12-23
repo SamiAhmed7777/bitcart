@@ -1,0 +1,64 @@
+# Review template only. No host ports, no default credentials, no auto-start.
+# The operator must supply an audited, pinned Classic node image, configured
+# dedicated wallet and private Bitcart network; do not use the isolated CI binary.
+services:
+  tri-node:
+    image: ${TRI_NODE_IMAGE:?provide pinned Classic node image}
+    profiles: [tri]
+    networks: [bitcart-private]
+    expose: ["5012"]
+    user: "10002:10002"
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      TRI_NODE_CONFIG_FILE: /run/secrets/tri-node-config
+    secrets: [tri-node-config]
+    volumes:
+      - tri-node-data:/data
+    restart: "no"
+  tri-receive:
+    build:
+      context: ../..
+      dockerfile: docker/tri/Dockerfile
+      target: runtime
+    profiles: [tri]
+    network_mode: service:tri-node
+    depends_on: [tri-node]
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      TRI_NETWORK: ${TRI_NETWORK:?explicit supported network}
+      TRI_HOST: "0.0.0.0"
+      TRI_RPC_CIDR: ${TRI_RPC_CIDR:?private Bitcart CIDR}
+      TRI_NATIVE_RPC_PORT: ${TRI_NATIVE_RPC_PORT:?native RPC on shared loopback}
+      TRI_WALLET_ALIAS: ${TRI_WALLET_ALIAS:?dedicated wallet alias}
+      TRI_LOGIN_FILE: /run/secrets/tri-login
+      TRI_PASSWORD_FILE: /run/secrets/tri-password
+      TRI_NATIVE_LOGIN_FILE: /run/secrets/tri-native-login
+      TRI_NATIVE_PASSWORD_FILE: /run/secrets/tri-native-password
+    volumes:
+      - tri-receipts:/data
+    secrets: [tri-login, tri-password, tri-native-login, tri-native-password]
+    restart: "no"
+networks:
+  bitcart-private:
+    external: true
+    name: ${BITCART_PRIVATE_NETWORK:?name of existing private network}
+volumes:
+  tri-node-data:
+  tri-receipts:
+secrets:
+  tri-node-config:
+    file: ${TRI_NODE_CONFIG_FILE:?}
+  tri-login:
+    file: ${TRI_LOGIN_FILE:?}
+  tri-password:
+    file: ${TRI_PASSWORD_FILE:?}
+  tri-native-login:
+    file: ${TRI_NATIVE_LOGIN_FILE:?}
+  tri-native-password:
+    file: ${TRI_NATIVE_PASSWORD_FILE:?}

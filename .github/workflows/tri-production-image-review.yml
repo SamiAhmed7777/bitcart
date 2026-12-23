@@ -1,0 +1,88 @@
+name: TRI Production Image Review
+
+on:
+  push:
+    branches: [integration/tri-sdk-prerequisite]
+    paths:
+      - ".github/workflows/tri-production-image-review.yml"
+      - "docker/tri/**"
+      - "daemons/tri_receive/**"
+      - "tests/native/run_tri_production_offline.sh"
+  pull_request:
+    branches: [master]
+    paths:
+      - ".github/workflows/tri-production-image-review.yml"
+      - "docker/tri/**"
+      - "daemons/tri_receive/**"
+      - "tests/native/run_tri_production_offline.sh"
+
+concurrency:
+  group: ${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  production-image:
+    name: production-image
+    if: github.repository == 'SamiAhmed7777/bitcart'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04]
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: SamiAhmed7777/triangles_v5
+          ref: 96ae2a8078f739b6991d2f0b7f27de81f127647a
+          path: reference-classic-production
+          submodules: recursive
+          persist-credentials: false
+      - name: Build the pinned ordinary Classic node image without publishing
+        run: |
+          set -euo pipefail
+          source="$PWD/reference-classic-production"
+          test "$(git -C "$source" rev-parse HEAD)" = 96ae2a8078f739b6991d2f0b7f27de81f127647a
+          git -C "$source" submodule status --recursive
+          if git -C "$source" submodule status --recursive | grep -Eq '^[-+U]'; then exit 1; fi
+          epoch=$(git -C "$source" show -s --format=%ct HEAD)
+          context=$(mktemp -d)
+          trap 'rm -rf "$context"' EXIT
+          mkdir -p "$context/classic" "$context/docker/tri"
+          tar -C "$source" --exclude=.git -cf - . | tar -C "$context/classic" -xf -
+          cp docker/tri/node-entrypoint.sh "$context/docker/tri/"
+          docker build --platform linux/amd64 --target node --build-arg "SOURCE_DATE_EPOCH=$epoch" \
+            -f docker/tri/Dockerfile.node -t tri-node:review "$context"
+      - name: Verify candidate identity and runtime contract
+        run: |
+          set -euo pipefail
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' tri-node:review)" = \
+            96ae2a8078f739b6991d2f0b7f27de81f127647a
+          test "$(docker image inspect --format '{{.Config.User}}' tri-node:review)" = "10002:10002"
+          test "$(docker image inspect --format '{{json .Config.ExposedPorts}}' tri-node:review)" = "null"
+          test "$(docker image inspect --format '{{json .Config.Entrypoint}}' tri-node:review)" = \
+            '["/usr/local/bin/tri-node-entrypoint"]'
+          docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges \
+            --entrypoint sha256sum tri-node:review /usr/local/bin/trianglesd /usr/local/bin/triangles-cli
+      - name: Verify missing configuration fails closed
+        run: |
+          set +e
+          docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges tri-node:review
+          status="$?"
+          set -e
+          test "$status" -eq 64
+      - name: Build packaged TRI receive adapter without publishing
+        run: docker build --target runtime -f docker/tri/Dockerfile -t tri-receive:review .
+      - name: Verify ordinary Classic RPC and adapter preflight offline
+        run: bash tests/native/run_tri_production_offline.sh

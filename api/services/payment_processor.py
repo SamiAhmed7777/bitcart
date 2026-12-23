@@ -81,7 +81,7 @@ class PaymentProcessor:
                 tx_hashes = []
             with log_errors(logger):
                 sent_amount = Decimal(sent_amount)
-                query = self.get_pending_invoices_query(instance.coin_name.lower()).where(
+                query = self.get_receive_invoices_query(instance.coin_name.lower()).where(
                     models.PaymentMethod.lookup_field == address
                 )
                 if contract:
@@ -90,6 +90,9 @@ class PaymentProcessor:
                 if not data:  # received payment but no matching invoice
                     return
                 method, invoice, wallet = data
+                if invoice.status == InvoiceStatus.COMPLETE:
+                    await self.reconcile_completed_tri(invoice, method, wallet, di_context=container)
+                    return
                 await self.plugin_registry.run_hook(
                     "new_payment", invoice, method, wallet, status, status_str, tx_hashes, sent_amount
                 )
@@ -104,11 +107,59 @@ class PaymentProcessor:
                     di_context=container,
                 )
 
+    async def reconcile_completed_tri(
+        self,
+        invoice: models.Invoice,
+        method: models.PaymentMethod,
+        wallet: models.Wallet,
+        *,
+        di_context: AsyncContainer,
+    ) -> None:
+        # A completed invoice has already triggered fulfillment. Never replay it
+        # automatically. Get fresh, scoped evidence instead of trusting the event.
+        if method.currency.lower() != "tri" or method.lightning or invoice.payment_id != method.id:
+            return
+        coin = await self.coin_service.get_coin(
+            method.currency, {"xpub": wallet.xpub, "contract": method.contract, **wallet.additional_xpub_data}
+        )
+        data = await self.get_request(coin, method)
+        confirmations = data["confirmations"]
+        tx_hashes = data["tx_hashes"]
+        tx_amounts = data["tx_amounts"]
+        sent_amount = Decimal(data["sent_amount"])
+        if (
+            type(confirmations) is not int
+            or confirmations < 0
+            or not isinstance(tx_hashes, list)
+            or any(not isinstance(tx_hash, str) for tx_hash in tx_hashes)
+            or len(set(tx_hashes)) != len(tx_hashes)
+            or not isinstance(tx_amounts, dict)
+            or set(tx_amounts) != set(tx_hashes)
+            or not sent_amount.is_finite()
+            or sent_amount < 0
+        ):
+            raise ValueError("Malformed completed TRI receipt evidence")
+        amounts = [Decimal(value) for value in tx_amounts.values()]
+        if any(not amount.is_finite() or amount <= 0 for amount in amounts) or sum(amounts) != sent_amount:
+            raise ValueError("Inconsistent completed TRI receipt evidence")
+        if (
+            sent_amount < invoice.sent_amount
+            or confirmations < method.required_confirmations
+            or not set(invoice.tx_hashes).issubset(tx_hashes)
+        ):
+            invoice_service = await di_context.get(InvoiceService)
+            await invoice_service.flag_completed_tri_reorg(invoice, method, confirmations, tx_hashes, sent_amount, tx_amounts)
+
     async def iterate_pending_invoices(
         self, session: AsyncSession, currency: str, statuses: list[str] | None = None
     ) -> AsyncIterator[tuple[models.PaymentMethod, models.Invoice, models.Wallet]]:
         with log_errors(logger):  # connection issues
-            result = await session.stream(self.get_pending_invoices_query(currency, statuses=statuses))
+            query = (
+                self.get_receive_invoices_query(currency)
+                if statuses is None and currency.lower() == "tri"
+                else self.get_pending_invoices_query(currency, statuses=statuses)
+            )
+            result = await session.stream(query)
             async for method, invoice, wallet in result:
                 yield method, invoice, wallet
 
@@ -259,6 +310,13 @@ class PaymentProcessor:
                 with log_errors(logger):  # issues processing one item
                     if invoice.status == InvoiceStatus.EXPIRED:
                         continue
+                    if invoice.status == InvoiceStatus.COMPLETE:
+                        # Reuse the locked event path; a reconnect may recover a
+                        # reorg while the worker was offline.
+                        await self.new_payment_handler(
+                            await self.coin_service.get_coin(currency), "new_payment", method.lookup_field, "", ""
+                        )
+                        continue
                     coin = await self.coin_service.get_coin(
                         method.currency, {"xpub": wallet.xpub, "contract": method.contract, **wallet.additional_xpub_data}
                     )
@@ -318,6 +376,14 @@ class PaymentProcessor:
             .where(models.Wallet.currency == models.PaymentMethod.currency)
             .order_by(models.PaymentMethod.created)
             .options(*InvoiceRepository.LOAD_OPTIONS)
+        )
+
+    @classmethod
+    def get_receive_invoices_query(cls, currency: str) -> Select[tuple[models.PaymentMethod, models.Invoice, models.Wallet]]:
+        if currency.lower() != "tri":
+            return cls.get_pending_invoices_query(currency)
+        return cls.get_pending_invoices_query(currency, [*DEFAULT_PENDING_STATUSES, InvoiceStatus.COMPLETE]).where(
+            or_(models.Invoice.status != InvoiceStatus.COMPLETE, models.PaymentMethod.is_used.is_(True))
         )
 
     async def get_request(self, coin: BTC, method: models.PaymentMethod) -> dict[str, Any]:

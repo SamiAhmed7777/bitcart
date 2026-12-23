@@ -1,0 +1,136 @@
+name: TRI Native Checkout Lab
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - ".github/workflows/tri-native-checkout-lab.yml"
+      - "tests/native/tri_lab_rpc.py"
+      - "tests/native/tri_daemon_container.py"
+      - "tests/native/test_tri_receive_package.py"
+      - "daemons/tri_receive/**"
+      - "docker/tri/**"
+      - "api/services/payment_processor.py"
+      - "api/services/crud/invoices.py"
+      - "tests/native/tri_worker_checkout.py"
+      - "tests/native/run_tri_worker_checkout.sh"
+      - "tests/native/vendor/**"
+      - "tests/native/tri_lab.py"
+      - "tests/native/tri_lab_invoices.py"
+      - "tests/native/test_tri_lab_invoices.py"
+      - "tests/native/tri_chain_acceptance.py"
+      - "tests/native/test_tri_lab_guard.py"
+
+concurrency:
+  group: ${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  native-lab:
+    name: native-lab
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/tri-sdk-prerequisite'
+    # Match the known-good userspace for this pinned Classic/Boost build.
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04]
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: SamiAhmed7777/triangles_v5
+          ref: 90cf3e1bb75fc5a2494ca450d3abf0de4e0a4c7a
+          path: reference-isolated-classic
+          submodules: recursive
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        with:
+          version: "0.13.15"
+          enable-cache: false
+      - name: Verify the fixture chain identity guard
+        run: python -m unittest tests.native.test_tri_lab_guard tests.native.test_tri_lab_invoices
+      - name: Install Classic build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build libboost-all-dev \
+            libssl-dev libdb5.3++-dev libleveldb-dev libevent-dev zlib1g-dev \
+            librocksdb-dev libsqlite3-dev libsnappy-dev liblz4-dev liblzma-dev libzstd-dev \
+            iproute2 util-linux autoconf automake libtool pkg-config postgresql postgresql-client libpq-dev redis-server
+          build_probe="$(mktemp -d)"
+          trap 'rm -rf "$build_probe"' EXIT
+          printf '#include <db_cxx.h>\nint main() { Db db(nullptr, 0); }\n' > "$build_probe/db.cpp"
+          c++ "$build_probe/db.cpp" -o "$build_probe/db-check" -ldb_cxx
+      - name: Build pinned Classic fixture daemon
+        working-directory: reference-isolated-classic
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 90cf3e1bb75fc5a2494ca450d3abf0de4e0a4c7a
+          LIBEVENT_DIR=/usr OPENSSL_DIR=/usr ZLIB_DIR=/usr bash src/tor/build-libtor.sh
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_QT=OFF \
+            -DBUILD_DAEMON=ON -DBUILD_CLI=ON -DBUILD_TESTS=OFF -DUSE_UPNP=OFF \
+            -DENABLE_ISOLATED_TESTNET=ON
+          cmake --build build --parallel 2
+          test -x build/bin/trianglesd
+      - name: Verify disposable native funding, restart and reorg
+        run: |
+          set -euo pipefail
+          sudo unshare --net -- bash -ceu '
+            ip link set lo up
+            test "$(ip -o link show | wc -l)" -eq 1
+            cd "$1"
+            exec runuser -u "$2" -- env TRI_LAB_DAEMON="$3" "$4" -m tests.native.tri_chain_acceptance
+          ' _ "$PWD" "$(id -un)" "$PWD/reference-isolated-classic/build/bin/trianglesd" "$(command -v python)"
+
+      - name: Build packaged TRI daemon and validate native Docker lifecycle
+        run: |
+          set -euo pipefail
+          context="$(mktemp -d)"
+          trap 'rm -rf "$context"' EXIT
+          mkdir -p "$context/.tri-docker-native/lib" "$context/daemons" "$context/tests/native"
+          cp -r daemons/tri_receive "$context/daemons/"
+          cp tests/native/tri_lab.py tests/native/tri_daemon_container.py "$context/tests/native/"
+          binary="$PWD/reference-isolated-classic/build/bin/trianglesd"
+          cp "$binary" "$context/.tri-docker-native/trianglesd"
+          ldd "$binary" > "$context/linked"
+          if grep -q 'not found' "$context/linked"; then exit 1; fi
+          awk '$2 == "=>" && $3 ~ /^\// {print $3}' "$context/linked" | sort -u | while read -r lib; do
+            case "$(basename "$lib")" in libc.so.*|libm.so.*|libpthread.so.*|libdl.so.*|librt.so.*|ld-linux*) ;; *) cp -L "$lib" "$context/.tri-docker-native/lib/" ;; esac
+          done
+          docker build --target runtime -f docker/tri/Dockerfile -t tri-receive:review "$context"
+          docker build --target acceptance -f docker/tri/Dockerfile -t tri-receive:acceptance "$context"
+          docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges tri-receive:acceptance
+
+      - name: Prepare locked API worker and renderer before isolation
+        run: |
+          set -euo pipefail
+          wheel="tests/native/vendor/bitcart-1.19.5.0+tri.1-py3-none-any.whl"
+          echo "450d703a7eb7b2db52d3d90657a864c2535a02944c8c451e8e49db5674b49537  $wheel" | sha256sum -c -
+          uv add --group web --no-sync "./$wheel"
+          uv lock --check
+          uv sync --frozen --no-dev --group web --group otel --group test
+          uv run --no-sync python -c 'from importlib.metadata import version; assert version("bitcart") == "1.19.5.0+tri.1"'
+          cargo build --locked --quiet --manifest-path renderer/Cargo.toml
+      - name: Run actual API worker and funded TRI checkout in isolation
+        run: |
+          set -euo pipefail
+          sudo unshare --net -- bash -ceu '
+            ip link set lo up
+            test "$(ip -o link show | wc -l)" -eq 1
+            cd "$1"
+            exec runuser -u "$2" -- env TRI_LAB_DAEMON="$3" bash tests/native/run_tri_worker_checkout.sh
+          ' _ "$PWD" "$(id -un)" "$PWD/reference-isolated-classic/build/bin/trianglesd"
